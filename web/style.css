@@ -1,0 +1,13 @@
+body { font-family: Arial, sans-serif; background: #f4f6f9; margin: 0; color: #222; }
+.hidden { display: none !important; }
+header { background: #003366; color: white; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+.tabs { display: flex; gap: 8px; background: #e2e8f0; padding: 10px 24px; }
+.tab-btn { background: #ffffff;color: #1e293b; border: 1px solid #cbd5e1; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+.tab-btn.active { background: #0f294a; color: #ffffff; }
+main { max-width: 900px; margin: 24px auto; padding: 0 16px; }
+.card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); margin-bottom: 16px; }
+.login-box { max-width: 380px; margin: 80px auto; text-align: center; }
+input, select { width: 100%; padding: 10px; margin: 8px 0; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+button { background: #0055a5; color: white; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; margin-top: 6px; }
+button.secondary { background: #64748b; }
+.error { color: #dc2626; font-size: 0.9em; }
