@@ -15,8 +15,9 @@ public class Main {
         server.createContext("/api/prenotazioni", ex -> AuthHandler.inviaRisposta(ex, 200, "[]"));
 
         // Endpoint Person 3 (Tutoring e Materiali) - segnaposto pronto
-        server.createContext("/api/tutor", ex -> AuthHandler.inviaRisposta(ex, 200, "[]"));
-        server.createContext("/api/materiali", ex -> AuthHandler.inviaRisposta(ex, 200, "[]"));
+        TutorMaterialiHandler tutorMaterialiHandler = new TutorMaterialiHandler();
+        server.createContext("/api/tutor", tutorMaterialiHandler);
+        server.createContext("/api/materiali", tutorMaterialiHandler);
 
         // Serve i file statici dalla cartella web/
         server.createContext("/", exchange -> {
