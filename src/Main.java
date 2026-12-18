@@ -8,7 +8,11 @@ public class Main {
         HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
 
         // Endpoint Person 1 (Auth)
-        server.createContext("/api/login", new AuthHandler());
+        AuthHandler authHandler = new AuthHandler();
+        server.createContext("/api/login", authHandler);
+        server.createContext("/api/register", authHandler);
+        server.createContext("/api/profilo", authHandler);
+        server.createContext("/api/profilo/tutor", authHandler);
 
         // Endpoint Person 2 (Spazi e Prenotazioni) - segnaposto pronto
         server.createContext("/api/spazi", ex -> AuthHandler.inviaRisposta(ex, 200, "[]"));

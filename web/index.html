@@ -6,18 +6,35 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- SCHERMATA DI LOGIN -->
+    <!-- SCHERMATA DI LOGIN / REGISTRAZIONE -->
   <div id="login-view" class="card login-box">
     <h1>MyPoliHub</h1>
-    <p>Accedi con le tue credenziali istituzionali PoliBa</p>
+    <p>Accedi o registrati con le tue credenziali istituzionali PoliBa</p>
+
+    <!-- FORM LOGIN -->
     <form id="login-form">
-      <input type="email" id="email" placeholder="nome.cognome@poliba.it" required>
+      <input type="email" id="email" placeholder="nome.cognome@studenti.poliba.it" required>
       <input type="password" id="password" placeholder="Password" required>
       <button type="submit">Accedi</button>
       <button type="button" class="secondary" onclick="compilaDemo()">Compila Account Demo</button>
+      <button type="button" class="secondary" onclick="mostraRegistrazione(true)">Non hai un account? Registrati</button>
+      <p id="login-error" class="error"></p>
     </form>
-    <p id="login-error" class="error"></p>
+
+    <!-- FORM REGISTRAZIONE -->
+    <form id="register-form" class="hidden">
+      <input type="text" id="reg-nome" placeholder="Nome" required>
+      <input type="text" id="reg-cognome" placeholder="Cognome" required>
+      <input type="text" id="reg-matricola" placeholder="Matricola (es. 771234)" required>
+      <input type="text" id="reg-corso" placeholder="Corso di Laurea" value="Ingegneria Informatica e dell'Automazione" required>
+      <input type="email" id="reg-email" placeholder="nome.cognome@studenti.poliba.it" required>
+      <input type="password" id="reg-password" placeholder="Password (min. 6 caratteri)" required>
+      <button type="submit">Crea Account</button>
+      <button type="button" class="secondary" onclick="mostraRegistrazione(false)">Hai già un account? Accedi</button>
+      <p id="register-error" class="error"></p>
+    </form>
   </div>
+
 
   <!-- DASHBOARD PRINCIPALE -->
   <div id="app-view" class="hidden">
@@ -33,6 +50,7 @@
       <button class="tab-btn active" onclick="apriTab('tab-spazi', this)">Prenota Spazi</button>
       <button class="tab-btn" onclick="apriTab('tab-tutoring', this)">Tutoring</button>
       <button class="tab-btn" onclick="apriTab('tab-materiali', this)">Appunti & Materiali</button>
+      <button class="tab-btn" onclick="apriTab('tab-profilo', this)">Profilo</button>
     </nav>
 
     <main>
@@ -48,6 +66,27 @@
 
       <section id="tab-materiali" class="tab-content hidden">
         <div class="card"><h3>Modulo Materiali (In sviluppo - Persona 3)</h3></div>
+      </section>
+            <!-- RIQUADRO PROFILO (PERSONA 1) -->
+      <section id="tab-profilo" class="tab-content hidden">
+        <div class="card">
+          <h3>Il mio Profilo</h3>
+          <form id="profilo-form">
+            <input type="text" id="prof-nome" placeholder="Nome" required>
+            <input type="text" id="prof-cognome" placeholder="Cognome" required>
+            <input type="text" id="prof-corso" placeholder="Corso di Laurea" required>
+            <button type="submit">Salva Modifiche</button>
+          </form>
+          <p id="profilo-msg"></p>
+        </div>
+
+        <div class="card" style="margin-top: 16px;">
+          <h3>Stato Tutor</h3>
+          <p id="tutor-stato-label"></p>
+          <input type="text" id="tutor-descrizione" placeholder="Breve descrizione (es. Materie in cui puoi aiutare)">
+          <input type="text" id="tutor-compitenze" placeholder="codice insegnamento (es. ING-INF/05)">
+          <button type="button" id="btn-toggle-tutor" onclick="toggleTutor()"></button>
+        </div>
       </section>
     </main>
   </div>

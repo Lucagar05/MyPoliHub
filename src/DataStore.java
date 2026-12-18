@@ -2,6 +2,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
+import java.security.MessageDigest;
+import java.nio.charset.StandardCharsets;
 
 public class DataStore {
 
@@ -18,13 +20,15 @@ public class DataStore {
         public String emailIstituzionale;
         public String nome;
         public String cognome;
+        public String passwordHash; // Hash della password per sicurezza
         public LocalDateTime dataDiRegistrazione;
 
-        public Utente(String idUtente, String emailIstituzionale, String nome, String cognome) {
+        public Utente(String idUtente, String emailIstituzionale, String nome, String cognome, String passwordInChiaro) {
             this.idUtente = idUtente;
             this.emailIstituzionale = emailIstituzionale;
             this.nome = nome;
             this.cognome = cognome;
+            this.passwordHash = hashPassword(passwordInChiaro);
             this.dataDiRegistrazione = LocalDateTime.now();
         }
 
@@ -39,8 +43,8 @@ public class DataStore {
         public String corsoDiLaurea;
         public ProfiloTutor profiloTutor;
 
-        public Studente(String idUtente, String emailIstituzionale, String nome, String cognome, String matricola, String corsoDiLaurea) {
-            super(idUtente, emailIstituzionale, nome, cognome);
+        public Studente(String idUtente, String emailIstituzionale, String nome, String cognome, String matricola, String corsoDiLaurea, String password) {
+            super(idUtente, emailIstituzionale, nome, cognome, password);
             this.matricola = matricola;
             this.corsoDiLaurea = corsoDiLaurea;
         }
@@ -63,8 +67,8 @@ public class DataStore {
 
     public static class AmministratoreSpazi extends Utente{
         public String ufficioSegreteria;
-        public AmministratoreSpazi(String idUtente, String emailIstituzionale, String nome, String cognome, String ufficioSegreteria) {
-            super(idUtente, emailIstituzionale, nome, cognome);
+        public AmministratoreSpazi(String idUtente, String emailIstituzionale, String nome, String cognome, String ufficioSegreteria, String password) {
+            super(idUtente, emailIstituzionale, nome, cognome, password);
             this.ufficioSegreteria = ufficioSegreteria;
         }
 
@@ -301,12 +305,13 @@ public class DataStore {
         insegnamenti.addAll(List.of(ingSw, ctrlDig));
 
         // Studenti di esempio (con un tutor già attivo)
-        Studente s1 = new Studente("U01", "l.garrappa@studenti.poliba.it", "Luca", "Garrappa", "595627", "Ingegneria Informatica e dell'Automazione");
-        Studente s2 = new Studente("U02", "m.rossi@studenti.poliba.it", "Mario", "Rossi", "765432", "Ingegneria Informatica e dell'Automazione");
+        Studente s1 = new Studente("U01", "l.garrappa@studenti.poliba.it", "Luca", "Garrappa", "595627", "Ingegneria Informatica e dell'Automazione", "password123");
+        Studente s2 = new Studente("U02", "m.rossi@studenti.poliba.it", "Mario", "Rossi", "765432", "Ingegneria Informatica e dell'Automazione", "mario123");
+        Studente s3 = new Studente("U03", "g.bianchi@studenti.poliba.it", "Giulia", "Bianchi", "771234", "Ingegneria Informatica e dell'Automazione", "giulia123");
         s2.attivaProfiloTutor("Supporto su ingegneria del software");
         s2.profiloTutor.linkRiunione = "https://teams.microsoft.com/l/meetup-join/tutor-mario";
         s2.profiloTutor.competenze.add(new CompetenzaTutor(ingSw, 28, true));
-        studenti.addAll(List.of(s1, s2));
+        studenti.addAll(List.of(s1, s2, s3));
 
         // Spazi di esempio (Aule Didattiche con soglia 15% + Sale Biblioteca)
         spazi.add(new AulaDidattica("A1", "Aula Magna A1", "Edificio Centrale", 120, "Proiettore, Lavagna Interattiva", 1));
@@ -332,5 +337,19 @@ public class DataStore {
         while (end < json.length() && (isString ? json.charAt(end) != '"' : (json.charAt(end) != ',' && json.charAt(end) != '}'))) end++;
         return json.substring(start, end).trim();
     }
+
+    public static String hashPassword(String password) {
+            try {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                byte[] hash = md.digest(password.getBytes(StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                for (byte b : hash) {
+                    sb.append(String.format("%02x", b));
+                }
+                return sb.toString();
+            } catch (Exception e) {
+                throw new RuntimeException("Errore durante l'hashing della password", e);
+            }
+        }
     
 }
