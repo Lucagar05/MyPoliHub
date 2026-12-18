@@ -1,0 +1,436 @@
+document.addEventListener("DOMContentLoaded", () => {
+  const listaSpaziEl = document.getElementById("lista-spazi");
+  const selectSpazioEl = document.getElementById("select-spazio");
+  const miePrenotazioniEl = document.getElementById("mie-prenotazioni");
+  const formPrenota = document.getElementById("form-prenota-spazio");
+  const esitoEl = document.getElementById("esito-spazi");
+  const dataInput = document.getElementById("data-spazio");
+  const oraInizioEl = document.getElementById("ora-inizio-spazio");
+  const oraFineEl = document.getElementById("ora-fine-spazio");
+  const submitBtn = formPrenota ? formPrenota.querySelector("button[type='submit']") : null;
+
+  if (!listaSpaziEl) return;
+
+  function calcolaPasqua(year) {
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31);
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(year, month - 1, day);
+  }
+
+  function formatDateISO(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function isMezzaGiornata(dateStr) {
+    if (!dateStr) return false;
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    return dateObj.getDay() === 6 || (m === 12 && d === 31);
+  }
+
+  function getMotivoChiusuraLocale(dateStr) {
+    if (!dateStr) return null;
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const dateObj = new Date(y, m - 1, d);
+
+    if (dateObj.getDay() === 0) {
+      return "La domenica la biblioteca, i laboratori e le aule studio sono chiuse.";
+    }
+
+    let nomeFesta = null;
+    if (m === 1 && d === 1) nomeFesta = "Capodanno (1 Gennaio)";
+    else if (m === 1 && d === 6) nomeFesta = "Epifania (6 Gennaio)";
+    else if (m === 4 && d === 25) nomeFesta = "Festa della Liberazione (25 Aprile)";
+    else if (m === 5 && d === 1) nomeFesta = "Festa dei Lavoratori (1 Maggio)";
+    else if (m === 5 && d === 8) nomeFesta = "San Nicola - Festa Patronale di Bari (8 Maggio)";
+    else if (m === 6 && d === 2) nomeFesta = "Festa della Repubblica (2 Giugno)";
+    else if (m === 8 && d === 15) nomeFesta = "Ferragosto (15 Agosto)";
+    else if (m === 11 && d === 1) nomeFesta = "Ognissanti (1 Novembre)";
+    else if (m === 12 && d === 8) nomeFesta = "Immacolata Concezione (8 Dicembre)";
+    else if (m === 12 && d === 24) nomeFesta = "Vigilia di Natale (24 Dicembre)";
+    else if (m === 12 && d === 25) nomeFesta = "Natale (25 Dicembre)";
+    else if (m === 12 && d === 26) nomeFesta = "Santo Stefano (26 Dicembre)";
+    else {
+      const pasqua = calcolaPasqua(y);
+      const pasquetta = new Date(pasqua);
+      pasquetta.setDate(pasqua.getDate() + 1);
+      if (dateStr === formatDateISO(pasqua)) nomeFesta = "Pasqua";
+      else if (dateStr === formatDateISO(pasquetta)) nomeFesta = "Lunedì dell'Angelo (Pasquetta)";
+    }
+
+    if (nomeFesta) {
+      return `Giorno festivo (${nomeFesta}): la biblioteca, i laboratori e le aule studio sono chiuse.`;
+    }
+    return null;
+  }
+
+  function toMinuti(hhmm) {
+    if (!hhmm || !hhmm.includes(":")) return -1;
+    const [h, m] = hhmm.split(":").map(Number);
+    return h * 60 + m;
+  }
+
+  // Calcolo dinamico dei posti liberi in base a data E fascia oraria selezionata
+  function calcolaDisponibilitaFascia(spazio, dateStr, oraInizio, oraFine, prenotazioniAttive) {
+    if (getMotivoChiusuraLocale(dateStr) !== null) {
+      return 0;
+    }
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const epochDay = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+
+    let minInizio = toMinuti(oraInizio);
+    let minFine = toMinuti(oraFine);
+    if (minInizio < 0 || minFine <= minInizio) {
+      minInizio = 540;
+      minFine = 660;
+    }
+
+    const slotSeed = (minInizio / 30) * 37 + (minFine / 30) * 13;
+    const hashGiorno = Math.abs(Math.sin(epochDay * 12.9898 + slotSeed * 3.17) * 43758.5453);
+    const scenario = Math.floor((hashGiorno - Math.floor(hashGiorno)) * 7); // 0..6
+
+    let occupatiBase = 0;
+    if (scenario === 0) {
+      occupatiBase = 0; // Tutte le aule completamente libere in questa fascia
+    } else if (scenario === 1) {
+      occupatiBase = spazio.capienzaTotale; // Tutte le aule al completo in questa fascia
+    } else {
+      let idNum = 0;
+      for (let i = 0; i < spazio.id.length; i++) idNum += spazio.id.charCodeAt(i) * (i + 1);
+      const hashAula = Math.abs(Math.sin(epochDay * 78.233 + idNum * 19.19 + slotSeed * 7.41) * 43758.5453);
+      const frac = hashAula - Math.floor(hashAula);
+      if (frac < 0.20) {
+        occupatiBase = 0;
+      } else if (frac > 0.80) {
+        occupatiBase = spazio.capienzaTotale;
+      } else {
+        occupatiBase = Math.max(1, Math.min(spazio.capienzaTotale - 1, Math.floor(frac * spazio.capienzaTotale)));
+      }
+    }
+
+    // Sottrae le prenotazioni attive che si sovrappongono a questa fascia oraria
+    const prenSovrapposte = (prenotazioniAttive || []).filter(p => {
+      if (p.spazioId !== spazio.id || p.data !== dateStr) return false;
+      const pInizio = toMinuti(p.oraInizio);
+      const pFine = toMinuti(p.oraFine);
+      return minInizio < pFine && minFine > pInizio;
+    }).length;
+
+    return Math.max(0, spazio.capienzaTotale - occupatiBase - prenSovrapposte);
+  }
+
+  const oggiDate = new Date();
+  const oggiStr = formatDateISO(oggiDate);
+  if (dataInput) {
+    dataInput.min = oggiStr;
+    const primaDataAperta = new Date(oggiDate);
+    while (getMotivoChiusuraLocale(formatDateISO(primaDataAperta)) !== null) {
+      primaDataAperta.setDate(primaDataAperta.getDate() + 1);
+    }
+    dataInput.value = formatDateISO(primaDataAperta);
+  }
+
+  function formattaMinuti(minutiTotali) {
+    const ore = String(Math.floor(minutiTotali / 60)).padStart(2, "0");
+    const min = String(minutiTotali % 60).padStart(2, "0");
+    return `${ore}:${min}`;
+  }
+
+  function getMinutiChiusura() {
+    const dateStr = dataInput ? dataInput.value : "";
+    if (getMotivoChiusuraLocale(dateStr) !== null) return 0; // Chiuso
+    if (isMezzaGiornata(dateStr)) return 780;                // Sabato o 31 Dicembre: 13:00
+    return 1260;                                             // Lunedì - Venerdì: 21:00
+  }
+
+  function popolaOrari() {
+    if (!oraInizioEl || !oraFineEl) return;
+    const dateStr = dataInput ? dataInput.value : "";
+    const motivoChiusura = getMotivoChiusuraLocale(dateStr);
+    const chiusura = getMinutiChiusura();
+
+    oraInizioEl.innerHTML = "";
+    oraFineEl.innerHTML = "";
+
+    if (chiusura === 0) {
+      const optChiuso1 = document.createElement("option");
+      optChiuso1.value = "";
+      optChiuso1.textContent = "Chiuso";
+      oraInizioEl.appendChild(optChiuso1);
+
+      const optChiuso2 = document.createElement("option");
+      optChiuso2.value = "";
+      optChiuso2.textContent = "Chiuso";
+      oraFineEl.appendChild(optChiuso2);
+
+      oraInizioEl.disabled = true;
+      oraFineEl.disabled = true;
+      if (submitBtn) submitBtn.disabled = true;
+
+      esitoEl.textContent = motivoChiusura;
+      esitoEl.style.color = "#dc2626";
+      return;
+    }
+
+    oraInizioEl.disabled = false;
+    oraFineEl.disabled = false;
+    if (submitBtn) submitBtn.disabled = false;
+
+    if (isMezzaGiornata(dateStr)) {
+      const [, m, d] = dateStr.split("-").map(Number);
+      if (m === 12 && d === 31) {
+        esitoEl.textContent = "Nota: il 31 dicembre la biblioteca, i laboratori e le aule studio fanno mezza giornata e chiudono alle 13:00.";
+      } else {
+        esitoEl.textContent = "Nota: il sabato la biblioteca, i laboratori e le aule studio fanno mezza giornata e chiudono alle 13:00.";
+      }
+      esitoEl.style.color = "#d97706";
+    } else {
+      esitoEl.textContent = "";
+    }
+
+    // Durata minima 1 ora (60 min): ultimo ingresso possibile = chiusura - 60
+    const ultimoInizio = chiusura - 60;
+    for (let m = 540; m <= ultimoInizio; m += 30) {
+      const orario = formattaMinuti(m);
+      const opt = document.createElement("option");
+      opt.value = orario;
+      opt.textContent = orario;
+      oraInizioEl.appendChild(opt);
+    }
+
+    oraInizioEl.value = "09:00";
+    aggiornaOrariFine();
+  }
+
+  function aggiornaOrariFine() {
+    if (!oraInizioEl || !oraFineEl || oraInizioEl.disabled) return;
+    const chiusura = getMinutiChiusura();
+    const [h, m] = oraInizioEl.value.split(":").map(Number);
+    const inizioMinuti = h * 60 + m;
+    const precedenteFine = oraFineEl.value;
+
+    // Minimo +1 ora (60 min), massimo +4 ore (240 min), non oltre la chiusura
+    const minFineConsentita = inizioMinuti + 60;
+    const maxFineConsentita = Math.min(inizioMinuti + 240, chiusura);
+
+    oraFineEl.innerHTML = "";
+    for (let t = minFineConsentita; t <= maxFineConsentita; t += 30) {
+      const orario = formattaMinuti(t);
+      const opt = document.createElement("option");
+      opt.value = orario;
+      opt.textContent = orario;
+      oraFineEl.appendChild(opt);
+    }
+
+    if ([...oraFineEl.options].some(o => o.value === precedenteFine)) {
+      oraFineEl.value = precedenteFine;
+    } else {
+      // Default: 2 ore (o il massimo disponibile se vicino alla chiusura)
+      const defaultFine = formattaMinuti(Math.min(inizioMinuti + 120, maxFineConsentita));
+      oraFineEl.value = defaultFine;
+    }
+  }
+
+  if (dataInput) {
+    dataInput.addEventListener("change", () => {
+      popolaOrari();
+      caricaDatiSpazi();
+    });
+  }
+  if (oraInizioEl) {
+    oraInizioEl.addEventListener("change", () => {
+      aggiornaOrariFine();
+      caricaDatiSpazi();
+    });
+  }
+  if (oraFineEl) {
+    oraFineEl.addEventListener("change", () => {
+      caricaDatiSpazi();
+    });
+  }
+
+  if (oraInizioEl) {
+    popolaOrari();
+  }
+
+  function getUtenteCorrente() {
+    try {
+      return JSON.parse(localStorage.getItem("mypolihub_user")) || { matricola: "000000" };
+    } catch {
+      return { matricola: "000000" };
+    }
+  }
+
+  async function caricaDatiSpazi() {
+    const user = getUtenteCorrente();
+    const dataSelezionata = dataInput ? dataInput.value : oggiStr;
+    const oraInizioSel = (oraInizioEl && !oraInizioEl.disabled) ? oraInizioEl.value : "09:00";
+    const oraFineSel = (oraFineEl && !oraFineEl.disabled) ? oraFineEl.value : "11:00";
+    const motivoChiusura = getMotivoChiusuraLocale(dataSelezionata);
+    const isChiuso = motivoChiusura !== null;
+
+    try {
+      const res = await fetch(
+        `/api/spazi?matricola=${encodeURIComponent(user.matricola || "")}&data=${encodeURIComponent(dataSelezionata)}&oraInizio=${encodeURIComponent(oraInizioSel)}&oraFine=${encodeURIComponent(oraFineSel)}&_t=${Date.now()}`
+      );
+      const data = await res.json();
+
+      const spazioPrecedente = selectSpazioEl.value;
+      listaSpaziEl.innerHTML = "";
+      selectSpazioEl.innerHTML = "";
+
+      let almenoUnoDisponibile = false;
+
+      data.spazi.forEach(spazio => {
+        const liberiEffettivi = calcolaDisponibilitaFascia(
+          spazio,
+          dataSelezionata,
+          oraInizioSel,
+          oraFineSel,
+          data.prenotazioni
+        );
+        const disponibile = !isChiuso && liberiEffettivi > 0;
+        if (disponibile) almenoUnoDisponibile = true;
+
+        const badgeColor = disponibile ? "#16a34a" : "#dc2626";
+        const badgeText = isChiuso
+          ? "Chiuso"
+          : (disponibile ? `${liberiEffettivi} / ${spazio.capienzaTotale} posti liberi` : "Al completo");
+
+        const card = document.createElement("div");
+        card.style.cssText = "border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; display: flex; justify-content: space-between; align-items: center; background: #f8fafc;";
+        card.innerHTML = `
+          <div>
+            <strong>${spazio.nome}</strong><br>
+            <small style="color: #475569;">${spazio.edificio}</small>
+          </div>
+          <span style="background: ${badgeColor}; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.85em; font-weight: bold;">
+            ${badgeText}
+          </span>
+        `;
+        listaSpaziEl.appendChild(card);
+
+        const opt = document.createElement("option");
+        opt.value = spazio.id;
+        opt.textContent = isChiuso
+          ? `${spazio.nome} (Chiuso)`
+          : (disponibile ? `${spazio.nome} (${liberiEffettivi} liberi)` : `${spazio.nome} (Al completo)`);
+        opt.disabled = !disponibile;
+        selectSpazioEl.appendChild(opt);
+      });
+
+      // Mantiene l'aula selezionata se ancora disponibile in questa fascia oraria
+      const optMantenuta = [...selectSpazioEl.options].find(o => o.value === spazioPrecedente && !o.disabled);
+      if (optMantenuta) {
+        selectSpazioEl.value = spazioPrecedente;
+      } else {
+        const primaOpzioneValida = [...selectSpazioEl.options].find(o => !o.disabled);
+        if (primaOpzioneValida) {
+          selectSpazioEl.value = primaOpzioneValida.value;
+        }
+      }
+
+      if (submitBtn) {
+        submitBtn.disabled = isChiuso || !almenoUnoDisponibile;
+      }
+
+      if (!data.prenotazioni || data.prenotazioni.length === 0) {
+        miePrenotazioniEl.innerHTML = "<p style='color:#64748b;'>Nessuna prenotazione attiva al momento.</p>";
+      } else {
+        miePrenotazioniEl.innerHTML = "";
+        data.prenotazioni.forEach(p => {
+          const row = document.createElement("div");
+          row.style.cssText = "border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;";
+          row.innerHTML = `
+            <div>
+              <strong>${p.nomeSpazio}</strong> (${p.idPrenotazione})<br>
+              <small>Data: <b>${p.data}</b> | Orario: <b>${p.oraInizio} - ${p.oraFine}</b></small>
+            </div>
+            <button type="button" class="secondary btn-annulla-spazio" data-id="${p.idPrenotazione}" style="width: auto; padding: 6px 12px;">
+              Annulla
+            </button>
+          `;
+          miePrenotazioniEl.appendChild(row);
+        });
+
+        document.querySelectorAll(".btn-annulla-spazio").forEach(btn => {
+          btn.addEventListener("click", () => annullaPrenotazione(btn.dataset.id));
+        });
+      }
+    } catch (err) {
+      console.error("Errore caricamento spazi:", err);
+    }
+  }
+
+  formPrenota.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const motivo = getMotivoChiusuraLocale(dataInput ? dataInput.value : "");
+    if (motivo) {
+      esitoEl.textContent = motivo;
+      esitoEl.style.color = "#dc2626";
+      return;
+    }
+
+    const user = getUtenteCorrente();
+    const params = new URLSearchParams();
+    params.append("action", "prenota");
+    params.append("spazioId", selectSpazioEl.value);
+    params.append("matricola", user.matricola || "000000");
+    params.append("data", dataInput.value);
+    params.append("oraInizio", oraInizioEl.value);
+    params.append("oraFine", oraFineEl.value);
+
+    const res = await fetch("/api/spazi", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString()
+    });
+    const result = await res.json();
+
+    esitoEl.textContent = result.messaggio;
+    esitoEl.style.color = result.ok ? "#16a34a" : "#dc2626";
+
+    if (result.ok) {
+      caricaDatiSpazi();
+    }
+  });
+
+  async function annullaPrenotazione(idPrenotazione) {
+    const params = new URLSearchParams();
+    params.append("action", "cancella");
+    params.append("idPrenotazione", idPrenotazione);
+
+    const res = await fetch("/api/spazi", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString()
+    });
+    const result = await res.json();
+
+    esitoEl.textContent = result.messaggio;
+    esitoEl.style.color = result.ok ? "#16a34a" : "#dc2626";
+    if (result.ok) {
+      caricaDatiSpazi();
+    }
+  }
+
+  caricaDatiSpazi();
+  document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", caricaDatiSpazi);
+  });
+});

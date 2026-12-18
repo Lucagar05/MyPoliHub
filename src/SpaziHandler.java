@@ -1,3 +1,374 @@
-public class SpaziHandler {
-    
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.*;
+
+public class SpaziHandler implements HttpHandler {
+
+    static class Spazio {
+        String id;
+        String nome;
+        String edificio;
+        int capienzaTotale;
+
+        Spazio(String id, String nome, String edificio, int capienzaTotale) {
+            this.id = id;
+            this.nome = nome;
+            this.edificio = edificio;
+            this.capienzaTotale = capienzaTotale;
+        }
+    }
+
+    static class Prenotazione {
+        String idPrenotazione;
+        String spazioId;
+        String nomeSpazio;
+        String matricola;
+        String data;
+        String oraInizio;
+        String oraFine;
+
+        Prenotazione(String idPrenotazione, String spazioId, String nomeSpazio, String matricola, String data, String oraInizio, String oraFine) {
+            this.idPrenotazione = idPrenotazione;
+            this.spazioId = spazioId;
+            this.nomeSpazio = nomeSpazio;
+            this.matricola = matricola;
+            this.data = data;
+            this.oraInizio = oraInizio;
+            this.oraFine = oraFine;
+        }
+    }
+
+    private static final List<Spazio> spazi = new ArrayList<>();
+    private static final List<Prenotazione> prenotazioni = new ArrayList<>();
+
+    static {
+        spazi.add(new Spazio("SP01", "PoliLibrary", "Campus Orabona - Piano 3", 108));
+        spazi.add(new Spazio("SP02", "Biblioteca Brucoli", "Campus Orabona - Piano 2", 40));
+        spazi.add(new Spazio("SP03", "Sala Lavoro di Gruppo 1", "Campus Orabona", 8));
+        spazi.add(new Spazio("SP04", "Sala Lavoro di Gruppo 2", "Campus Orabona", 8));
+        spazi.add(new Spazio("SP05", "Laboratorio Informatica (LABIT)", "Campus Orabona - Piano 2", 30));
+        spazi.add(new Spazio("SP06", "Laboratorio Informatica (Aula 14)", "Campus Orabona - Piano 2", 30));
+    }
+
+    @Override
+    public void handle(HttpExchange exchange) throws IOException {
+        String method = exchange.getRequestMethod();
+        String query = exchange.getRequestURI().getQuery();
+
+        if ("GET".equalsIgnoreCase(method)) {
+            String matricola = estraiParametroQuery(query, "matricola");
+            String data = estraiParametroQuery(query, "data");
+            String oraInizio = estraiParametroQuery(query, "oraInizio");
+            String oraFine = estraiParametroQuery(query, "oraFine");
+
+            if (data == null || data.isBlank()) {
+                data = LocalDate.now().toString();
+            }
+            if (oraInizio == null || oraInizio.isBlank()) {
+                oraInizio = "09:00";
+            }
+            if (oraFine == null || oraFine.isBlank()) {
+                oraFine = "11:00";
+            }
+            sendJson(exchange, 200, costruisciJsonStato(matricola, data, oraInizio, oraFine));
+
+        } else if ("POST".equalsIgnoreCase(method)) {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            Map<String, String> params = parseForm(body);
+            String action = params.getOrDefault("action", "prenota");
+
+            if ("cancella".equalsIgnoreCase(action)) {
+                String idPren = params.get("idPrenotazione");
+                boolean rimossa = false;
+                Iterator<Prenotazione> it = prenotazioni.iterator();
+                while (it.hasNext()) {
+                    Prenotazione p = it.next();
+                    if (p.idPrenotazione.equals(idPren)) {
+                        it.remove();
+                        rimossa = true;
+                        break;
+                    }
+                }
+                if (rimossa) {
+                    sendJson(exchange, 200, "{\"ok\":true,\"messaggio\":\"Prenotazione annullata con successo.\"}");
+                } else {
+                    sendJson(exchange, 404, "{\"ok\":false,\"messaggio\":\"Prenotazione non trovata.\"}");
+                }
+            } else {
+                String spazioId = params.get("spazioId");
+                String matricola = params.get("matricola");
+                String data = params.get("data");
+                String oraInizio = params.get("oraInizio");
+                String oraFine = params.get("oraFine");
+
+                if (spazioId == null || matricola == null || data == null || oraInizio == null || oraFine == null || data.isBlank()) {
+                    sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"Compila tutti i campi obbligatori.\"}");
+                    return;
+                }
+
+                LocalDate parsedDate;
+                try {
+                    parsedDate = LocalDate.parse(data);
+                } catch (Exception e) {
+                    sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"Data non valida.\"}");
+                    return;
+                }
+
+                String motivoChiusura = getMotivoChiusura(parsedDate);
+                if (motivoChiusura != null) {
+                    sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"" + escape(motivoChiusura) + "\"}");
+                    return;
+                }
+
+                boolean isMezzaGiornata = isMezzaGiornata(parsedDate);
+                int minInizio = toMinuti(oraInizio);
+                int minFine = toMinuti(oraFine);
+                int chiusura = isMezzaGiornata ? 780 : 1260;
+
+                if (minInizio < 540 || minFine > chiusura || minFine <= minInizio) {
+                    String msgOrario = isMezzaGiornata
+                        ? "In questa giornata (Sabato o 31 Dicembre) è possibile prenotare solo dalle 09:00 alle 13:00."
+                        : "Orario non valido (apertura 09:00 - 21:00).";
+                    sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"" + msgOrario + "\"}");
+                    return;
+                }
+
+                int durata = minFine - minInizio;
+                if (durata < 60 || durata > 240) {
+                    sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"La prenotazione deve avere una durata minima di 1 ora e massima di 4 ore.\"}");
+                    return;
+                }
+
+                Spazio target = trovaSpazio(spazioId);
+                if (target == null) {
+                    sendJson(exchange, 404, "{\"ok\":false,\"messaggio\":\"Spazio non valido.\"}");
+                    return;
+                }
+
+                if (calcolaPostiLiberi(target, data, oraInizio, oraFine) <= 0) {
+                    sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"Spazio al completo nella fascia " + oraInizio + " - " + oraFine + "! Prova un altro orario o un'altra aula.\"}");
+                    return;
+                }
+
+                for (Prenotazione p : prenotazioni) {
+                    if (p.matricola.equals(matricola) && p.data.equals(data)) {
+                        int pInizio = toMinuti(p.oraInizio);
+                        int pFine = toMinuti(p.oraFine);
+                        if (minInizio < pFine && minFine > pInizio) {
+                            sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"Hai già una prenotazione che si sovrappone a questo orario (" + p.oraInizio + " - " + p.oraFine + ").\"}");
+                            return;
+                        }
+                    }
+                }
+
+                String nuovoId = "PR-" + (1000 + prenotazioni.size() + 1);
+                prenotazioni.add(new Prenotazione(nuovoId, target.id, target.nome, matricola, data, oraInizio, oraFine));
+
+                sendJson(exchange, 200, "{\"ok\":true,\"messaggio\":\"Postazione prenotata dalle " + oraInizio + " alle " + oraFine + "! Codice: " + nuovoId + "\"}");
+            }
+        } else {
+            sendJson(exchange, 405, "{\"ok\":false,\"messaggio\":\"Metodo non consentito\"}");
+        }
+    }
+
+    private boolean isMezzaGiornata(LocalDate date) {
+        return date.getDayOfWeek() == DayOfWeek.SATURDAY
+            || (date.getMonthValue() == 12 && date.getDayOfMonth() == 31);
+    }
+
+    private String getMotivoChiusura(LocalDate date) {
+        if (date.getDayOfWeek() == DayOfWeek.SUNDAY) {
+            return "La domenica la biblioteca, i laboratori e le aule studio sono chiuse.";
+        }
+        int m = date.getMonthValue();
+        int d = date.getDayOfMonth();
+
+        String nomeFesta = null;
+        if (m == 1 && d == 1) nomeFesta = "Capodanno (1 Gennaio)";
+        else if (m == 1 && d == 6) nomeFesta = "Epifania (6 Gennaio)";
+        else if (m == 4 && d == 25) nomeFesta = "Festa della Liberazione (25 Aprile)";
+        else if (m == 5 && d == 1) nomeFesta = "Festa dei Lavoratori (1 Maggio)";
+        else if (m == 5 && d == 8) nomeFesta = "San Nicola - Festa Patronale di Bari (8 Maggio)";
+        else if (m == 6 && d == 2) nomeFesta = "Festa della Repubblica (2 Giugno)";
+        else if (m == 8 && d == 15) nomeFesta = "Ferragosto (15 Agosto)";
+        else if (m == 11 && d == 1) nomeFesta = "Ognissanti (1 Novembre)";
+        else if (m == 12 && d == 8) nomeFesta = "Immacolata Concezione (8 Dicembre)";
+        else if (m == 12 && d == 24) nomeFesta = "Vigilia di Natale (24 Dicembre)";
+        else if (m == 12 && d == 25) nomeFesta = "Natale (25 Dicembre)";
+        else if (m == 12 && d == 26) nomeFesta = "Santo Stefano (26 Dicembre)";
+        else {
+            LocalDate pasqua = calcolaPasqua(date.getYear());
+            if (date.equals(pasqua)) nomeFesta = "Pasqua";
+            else if (date.equals(pasqua.plusDays(1))) nomeFesta = "Lunedì dell'Angelo (Pasquetta)";
+        }
+
+        if (nomeFesta != null) {
+            return "Giorno festivo (" + nomeFesta + "): la biblioteca, i laboratori e le aule studio sono chiuse.";
+        }
+        return null;
+    }
+
+    private LocalDate calcolaPasqua(int year) {
+        int a = year % 19;
+        int b = year / 100;
+        int c = year % 100;
+        int d = b / 4;
+        int e = b % 4;
+        int f = (b + 8) / 25;
+        int g = (b - f + 1) / 3;
+        int h = (19 * a + b - d - g + 15) % 30;
+        int i = c / 4;
+        int k = c % 4;
+        int l = (32 + 2 * e + 2 * i - h - k) % 7;
+        int m = (a + 11 * h + 22 * l) / 451;
+        int month = (h + l - 7 * m + 114) / 31;
+        int day = ((h + l - 7 * m + 114) % 31) + 1;
+        return LocalDate.of(year, month, day);
+    }
+
+    private int calcolaPostiLiberi(Spazio s, String dataStr, String oraInizio, String oraFine) {
+        LocalDate date;
+        try {
+            date = LocalDate.parse(dataStr);
+        } catch (Exception e) {
+            date = LocalDate.now();
+        }
+
+        if (getMotivoChiusura(date) != null) {
+            return 0;
+        }
+
+        int minInizio = toMinuti(oraInizio);
+        int minFine = toMinuti(oraFine);
+        if (minInizio < 0 || minFine <= minInizio) {
+            minInizio = 540;
+            minFine = 660;
+        }
+
+        long slotKey = (minInizio / 30) * 37L + (minFine / 30) * 13L;
+        Random dayRand = new Random(date.toEpochDay() * 31L + slotKey);
+        int scenario = dayRand.nextInt(7);
+
+        int occupatiBase;
+        if (scenario == 0) {
+            occupatiBase = 0;
+        } else if (scenario == 1) {
+            occupatiBase = s.capienzaTotale;
+        } else {
+            Random roomRand = new Random(date.toEpochDay() * 131L + s.id.hashCode() + slotKey * 17L);
+            int tiro = roomRand.nextInt(5);
+            if (tiro == 0) {
+                occupatiBase = 0;
+            } else if (tiro == 1) {
+                occupatiBase = s.capienzaTotale;
+            } else {
+                occupatiBase = 1 + roomRand.nextInt(Math.max(1, s.capienzaTotale - 1));
+            }
+        }
+
+        int prenotazioniSovrapposte = 0;
+        for (Prenotazione p : prenotazioni) {
+            if (p.spazioId.equals(s.id) && p.data.equals(dataStr)) {
+                int pInizio = toMinuti(p.oraInizio);
+                int pFine = toMinuti(p.oraFine);
+                if (minInizio < pFine && minFine > pInizio) {
+                    prenotazioniSovrapposte++;
+                }
+            }
+        }
+
+        return Math.max(0, s.capienzaTotale - occupatiBase - prenotazioniSovrapposte);
+    }
+
+    private int toMinuti(String hhmm) {
+        try {
+            String[] parts = hhmm.split(":");
+            return Integer.parseInt(parts[0]) * 60 + Integer.parseInt(parts[1]);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private Spazio trovaSpazio(String id) {
+        for (Spazio s : spazi) {
+            if (s.id.equals(id)) return s;
+        }
+        return null;
+    }
+
+    private String costruisciJsonStato(String matricola, String data, String oraInizio, String oraFine) {
+        String motivoChiusura = null;
+        try {
+            motivoChiusura = getMotivoChiusura(LocalDate.parse(data));
+        } catch (Exception ignored) {}
+
+        boolean chiuso = (motivoChiusura != null);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("{\"chiuso\":").append(chiuso)
+          .append(",\"motivoChiusura\":\"").append(escape(motivoChiusura))
+          .append("\",\"spazi\":[");
+
+        for (int i = 0; i < spazi.size(); i++) {
+            Spazio s = spazi.get(i);
+            if (i > 0) sb.append(",");
+            int liberi = calcolaPostiLiberi(s, data, oraInizio, oraFine);
+            sb.append(String.format(
+                "{\"id\":\"%s\",\"nome\":\"%s\",\"edificio\":\"%s\",\"capienzaTotale\":%d,\"postiLiberi\":%d}",
+                escape(s.id), escape(s.nome), escape(s.edificio), s.capienzaTotale, liberi
+            ));
+        }
+        sb.append("],\"prenotazioni\":[");
+        boolean first = true;
+        for (Prenotazione p : prenotazioni) {
+            if (matricola == null || matricola.isBlank() || p.matricola.equals(matricola)) {
+                if (!first) sb.append(",");
+                first = false;
+                sb.append(String.format(
+                    "{\"idPrenotazione\":\"%s\",\"spazioId\":\"%s\",\"nomeSpazio\":\"%s\",\"data\":\"%s\",\"oraInizio\":\"%s\",\"oraFine\":\"%s\"}",
+                    escape(p.idPrenotazione), escape(p.spazioId), escape(p.nomeSpazio), escape(p.data), escape(p.oraInizio), escape(p.oraFine)
+                ));
+            }
+        }
+        sb.append("]}");
+        return sb.toString();
+    }
+
+    private Map<String, String> parseForm(String body) {
+        Map<String, String> map = new HashMap<>();
+        if (body == null || body.isEmpty()) return map;
+        for (String pair : body.split("&")) {
+            String[] kv = pair.split("=", 2);
+            if (kv.length == 2) {
+                map.put(
+                    java.net.URLDecoder.decode(kv[0], StandardCharsets.UTF_8),
+                    java.net.URLDecoder.decode(kv[1], StandardCharsets.UTF_8)
+                );
+            }
+        }
+        return map;
+    }
+
+    private String estraiParametroQuery(String query, String key) {
+        if (query == null) return "";
+        Map<String, String> map = parseForm(query);
+        return map.getOrDefault(key, "");
+    }
+
+    private String escape(String s) {
+        return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
+    private void sendJson(HttpExchange exchange, int status, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
+        }
+    }
 }

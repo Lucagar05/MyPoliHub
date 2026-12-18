@@ -10,10 +10,9 @@ public class Main {
         // Endpoint Person 1 (Auth)
         server.createContext("/api/login", new AuthHandler());
 
-        // Endpoint Person 2 (Spazi e Prenotazioni) - segnaposto pronto
-        server.createContext("/api/spazi", ex -> AuthHandler.inviaRisposta(ex, 200, "[]"));
-        server.createContext("/api/prenotazioni", ex -> AuthHandler.inviaRisposta(ex, 200, "[]"));
-
+        // Endpoint Person 2 (Spazi e Prenotazioni) - 
+       server.createContext("/api/spazi", new SpaziHandler());
+       
         // Endpoint Person 3 (Tutoring e Materiali) - segnaposto pronto
         TutorMaterialiHandler tutorMaterialiHandler = new TutorMaterialiHandler();
         server.createContext("/api/tutor", tutorMaterialiHandler);

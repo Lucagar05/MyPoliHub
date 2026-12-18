@@ -37,9 +37,46 @@
 
     <main>
       <!-- RIQUADRO PERSONA 2 -->
-      <section id="tab-spazi" class="tab-content active">
-        <div class="card"><h3>Modulo Spazi (In sviluppo - Persona 2)</h3></div>
-      </section>
+      <section id="tab-spazi" class="tab-content">
+  <div class="card">
+    <h2>Prenotazione Aule Studio e Biblioteca</h2>
+    <p>Consulta i posti liberi in tempo reale e prenota una postazione nel campus.</p>
+
+    <div id="lista-spazi" style="display: grid; gap: 12px; margin: 16px 0;"></div>
+
+    <hr style="margin: 20px 0; border: 0; border-top: 1px solid #cbd5e1;">
+
+    <h3>Nuova Prenotazione</h3>
+    
+    <form id="form-prenota-spazio">
+      <label for="select-spazio">Seleziona Aula / Sala:</label>
+      <select id="select-spazio" required></select>
+
+      <label for="data-spazio">Data:</label>
+      <input type="date" id="data-spazio" required>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+        <div>
+          <label for="ora-inizio-spazio">Ora Inizio:</label>
+          <select id="ora-inizio-spazio" required></select>
+        </div>
+        <div>
+          <label for="ora-fine-spazio">Ora Fine:</label>
+          <select id="ora-fine-spazio" required></select>
+        </div>
+      </div>
+
+      <button type="submit">Conferma Prenotazione</button>
+    </form>
+    <p id="esito-spazi" style="margin-top: 10px; font-weight: bold;"></p>
+  </div>
+
+  <div class="card" style="margin-top: 16px;">
+    <h3>Le Tue Prenotazioni Attive</h3>
+    <div id="mie-prenotazioni"></div>
+  </div>
+</section>
+      
 
       <!-- RIQUADRI PERSONA 3 -->
       <section id="tab-tutoring" class="tab-content hidden">
