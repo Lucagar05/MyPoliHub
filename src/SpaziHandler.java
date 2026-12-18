@@ -46,7 +46,7 @@ public class SpaziHandler implements HttpHandler {
     private static final List<Prenotazione> prenotazioni = new ArrayList<>();
 
     static {
-        spazi.add(new Spazio("SP01", "PoliLibrary", "Campus Orabona - Piano 3", 108));
+        spazi.add(new Spazio("SP01", "Polilibrary", "Campus Orabona - Piano 3", 108));
         spazi.add(new Spazio("SP02", "Biblioteca Brucoli", "Campus Orabona - Piano 2", 40));
         spazi.add(new Spazio("SP03", "Sala Lavoro di Gruppo 1", "Campus Orabona", 8));
         spazi.add(new Spazio("SP04", "Sala Lavoro di Gruppo 2", "Campus Orabona", 8));
@@ -230,6 +230,50 @@ public class SpaziHandler implements HttpHandler {
         return LocalDate.of(year, month, day);
     }
 
+    // Calcola i posti liberi per uno specifico blocco orario di 30 minuti (slotMin)
+    private int calcolaPostiLiberiSlot(Spazio s, LocalDate date, String dataStr, int slotMin) {
+        // Stato base dell'aula in quel giorno
+        Random dayRoomRand = new Random(date.toEpochDay() * 131L + s.id.hashCode());
+        int statoGiorno = dayRoomRand.nextInt(8);
+
+        int occupatiBase;
+        if (statoGiorno == 0) {
+            occupatiBase = 0; // Giornata vuota per questa aula
+        } else if (statoGiorno == 1) {
+            occupatiBase = s.capienzaTotale; // Giornata sold-out per questa aula
+        } else {
+            // Livello di affluenza base del giorno (tra 15% e 70%)
+            int minBase = (int) Math.round(s.capienzaTotale * 0.15);
+            int maxBase = (int) Math.round(s.capienzaTotale * 0.70);
+            int baseGiorno = minBase + dayRoomRand.nextInt(Math.max(1, maxBase - minBase + 1));
+
+            // Leggera variazione oraria graduale (es. fascia centrale 10:00-13:00 e 15:00-18:00 più affollate)
+            int ora = slotMin / 60;
+            int bonusPunta = ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17))
+                ? (int) Math.round(s.capienzaTotale * 0.15)
+                : 0;
+
+            Random slotRand = new Random(date.toEpochDay() * 131L + s.id.hashCode() + (slotMin / 30) * 7L);
+            int deltaOrario = slotRand.nextInt(Math.max(2, s.capienzaTotale / 8 + 1));
+            occupatiBase = Math.min(s.capienzaTotale, baseGiorno + bonusPunta + deltaOrario);
+        }
+
+        // Sottrae le prenotazioni reali attive in questo specifico slot di 30 minuti
+        int prenotazioniSlot = 0;
+        for (Prenotazione p : prenotazioni) {
+            if (p.spazioId.equals(s.id) && p.data.equals(dataStr)) {
+                int pInizio = toMinuti(p.oraInizio);
+                int pFine = toMinuti(p.oraFine);
+                if (slotMin >= pInizio && slotMin < pFine) {
+                    prenotazioniSlot++;
+                }
+            }
+        }
+
+        return Math.max(0, s.capienzaTotale - occupatiBase - prenotazioniSlot);
+    }
+
+    // Restituisce il minimo numero di posti liberi garantiti su tutta la fascia [oraInizio, oraFine)
     private int calcolaPostiLiberi(Spazio s, String dataStr, String oraInizio, String oraFine) {
         LocalDate date;
         try {
@@ -249,39 +293,14 @@ public class SpaziHandler implements HttpHandler {
             minFine = 660;
         }
 
-        long slotKey = (minInizio / 30) * 37L + (minFine / 30) * 13L;
-        Random dayRand = new Random(date.toEpochDay() * 31L + slotKey);
-        int scenario = dayRand.nextInt(7);
-
-        int occupatiBase;
-        if (scenario == 0) {
-            occupatiBase = 0;
-        } else if (scenario == 1) {
-            occupatiBase = s.capienzaTotale;
-        } else {
-            Random roomRand = new Random(date.toEpochDay() * 131L + s.id.hashCode() + slotKey * 17L);
-            int tiro = roomRand.nextInt(5);
-            if (tiro == 0) {
-                occupatiBase = 0;
-            } else if (tiro == 1) {
-                occupatiBase = s.capienzaTotale;
-            } else {
-                occupatiBase = 1 + roomRand.nextInt(Math.max(1, s.capienzaTotale - 1));
+        int minLiberi = s.capienzaTotale;
+        for (int t = minInizio; t < minFine; t += 30) {
+            int liberiSlot = calcolaPostiLiberiSlot(s, date, dataStr, t);
+            if (liberiSlot < minLiberi) {
+                minLiberi = liberiSlot;
             }
         }
-
-        int prenotazioniSovrapposte = 0;
-        for (Prenotazione p : prenotazioni) {
-            if (p.spazioId.equals(s.id) && p.data.equals(dataStr)) {
-                int pInizio = toMinuti(p.oraInizio);
-                int pFine = toMinuti(p.oraFine);
-                if (minInizio < pFine && minFine > pInizio) {
-                    prenotazioniSovrapposte++;
-                }
-            }
-        }
-
-        return Math.max(0, s.capienzaTotale - occupatiBase - prenotazioniSovrapposte);
+        return minLiberi;
     }
 
     private int toMinuti(String hhmm) {

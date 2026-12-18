@@ -85,7 +85,51 @@ document.addEventListener("DOMContentLoaded", () => {
     return h * 60 + m;
   }
 
-  // Calcolo dinamico dei posti liberi in base a data E fascia oraria selezionata
+  function pseudoRand(seed) {
+    const x = Math.abs(Math.sin(seed) * 43758.5453123);
+    return x - Math.floor(x);
+  }
+
+  // Calcola i posti liberi per singolo blocco di 30 minuti (slotMin)
+  function calcolaPostiLiberiSlot(spazio, epochDay, dateStr, slotMin, prenotazioniAttive) {
+    let idNum = 0;
+    for (let i = 0; i < spazio.id.length; i++) idNum += spazio.id.charCodeAt(i) * (i + 1);
+
+    const baseSeed = epochDay * 131 + idNum * 19;
+    const statoGiorno = Math.floor(pseudoRand(baseSeed) * 8);
+
+    let occupatiBase = 0;
+    if (statoGiorno === 0) {
+      occupatiBase = 0; // Aula completamente libera tutto il giorno
+    } else if (statoGiorno === 1) {
+      occupatiBase = spazio.capienzaTotale; // Aula al completo tutto il giorno
+    } else {
+      const minBase = Math.round(spazio.capienzaTotale * 0.15);
+      const maxBase = Math.round(spazio.capienzaTotale * 0.70);
+      const baseGiorno = minBase + Math.floor(pseudoRand(baseSeed + 3.7) * Math.max(1, maxBase - minBase + 1));
+
+      const ora = Math.floor(slotMin / 60);
+      const bonusPunta = ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17))
+        ? Math.round(spazio.capienzaTotale * 0.15)
+        : 0;
+
+      const deltaOrario = Math.floor(
+        pseudoRand(baseSeed + (slotMin / 30) * 7.13) * Math.max(2, Math.floor(spazio.capienzaTotale / 8) + 1)
+      );
+      occupatiBase = Math.min(spazio.capienzaTotale, baseGiorno + bonusPunta + deltaOrario);
+    }
+
+    const prenSlot = (prenotazioniAttive || []).filter(p => {
+      if (p.spazioId !== spazio.id || p.data !== dateStr) return false;
+      const pInizio = toMinuti(p.oraInizio);
+      const pFine = toMinuti(p.oraFine);
+      return slotMin >= pInizio && slotMin < pFine;
+    }).length;
+
+    return Math.max(0, spazio.capienzaTotale - occupatiBase - prenSlot);
+  }
+
+  // Minimo numero di posti liberi garantiti su tutta la fascia [oraInizio, oraFine)
   function calcolaDisponibilitaFascia(spazio, dateStr, oraInizio, oraFine, prenotazioniAttive) {
     if (getMotivoChiusuraLocale(dateStr) !== null) {
       return 0;
@@ -100,38 +144,14 @@ document.addEventListener("DOMContentLoaded", () => {
       minFine = 660;
     }
 
-    const slotSeed = (minInizio / 30) * 37 + (minFine / 30) * 13;
-    const hashGiorno = Math.abs(Math.sin(epochDay * 12.9898 + slotSeed * 3.17) * 43758.5453);
-    const scenario = Math.floor((hashGiorno - Math.floor(hashGiorno)) * 7); // 0..6
-
-    let occupatiBase = 0;
-    if (scenario === 0) {
-      occupatiBase = 0; // Tutte le aule completamente libere in questa fascia
-    } else if (scenario === 1) {
-      occupatiBase = spazio.capienzaTotale; // Tutte le aule al completo in questa fascia
-    } else {
-      let idNum = 0;
-      for (let i = 0; i < spazio.id.length; i++) idNum += spazio.id.charCodeAt(i) * (i + 1);
-      const hashAula = Math.abs(Math.sin(epochDay * 78.233 + idNum * 19.19 + slotSeed * 7.41) * 43758.5453);
-      const frac = hashAula - Math.floor(hashAula);
-      if (frac < 0.20) {
-        occupatiBase = 0;
-      } else if (frac > 0.80) {
-        occupatiBase = spazio.capienzaTotale;
-      } else {
-        occupatiBase = Math.max(1, Math.min(spazio.capienzaTotale - 1, Math.floor(frac * spazio.capienzaTotale)));
+    let minLiberi = spazio.capienzaTotale;
+    for (let t = minInizio; t < minFine; t += 30) {
+      const liberiSlot = calcolaPostiLiberiSlot(spazio, epochDay, dateStr, t, prenotazioniAttive);
+      if (liberiSlot < minLiberi) {
+        minLiberi = liberiSlot;
       }
     }
-
-    // Sottrae le prenotazioni attive che si sovrappongono a questa fascia oraria
-    const prenSovrapposte = (prenotazioniAttive || []).filter(p => {
-      if (p.spazioId !== spazio.id || p.data !== dateStr) return false;
-      const pInizio = toMinuti(p.oraInizio);
-      const pFine = toMinuti(p.oraFine);
-      return minInizio < pFine && minFine > pInizio;
-    }).length;
-
-    return Math.max(0, spazio.capienzaTotale - occupatiBase - prenSovrapposte);
+    return minLiberi;
   }
 
   const oggiDate = new Date();
@@ -153,9 +173,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function getMinutiChiusura() {
     const dateStr = dataInput ? dataInput.value : "";
-    if (getMotivoChiusuraLocale(dateStr) !== null) return 0; // Chiuso
-    if (isMezzaGiornata(dateStr)) return 780;                // Sabato o 31 Dicembre: 13:00
-    return 1260;                                             // Lunedì - Venerdì: 21:00
+    if (getMotivoChiusuraLocale(dateStr) !== null) return 0;
+    if (isMezzaGiornata(dateStr)) return 780;
+    return 1260;
   }
 
   function popolaOrari() {
@@ -203,7 +223,6 @@ document.addEventListener("DOMContentLoaded", () => {
       esitoEl.textContent = "";
     }
 
-    // Durata minima 1 ora (60 min): ultimo ingresso possibile = chiusura - 60
     const ultimoInizio = chiusura - 60;
     for (let m = 540; m <= ultimoInizio; m += 30) {
       const orario = formattaMinuti(m);
@@ -224,7 +243,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const inizioMinuti = h * 60 + m;
     const precedenteFine = oraFineEl.value;
 
-    // Minimo +1 ora (60 min), massimo +4 ore (240 min), non oltre la chiusura
     const minFineConsentita = inizioMinuti + 60;
     const maxFineConsentita = Math.min(inizioMinuti + 240, chiusura);
 
@@ -240,7 +258,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if ([...oraFineEl.options].some(o => o.value === precedenteFine)) {
       oraFineEl.value = precedenteFine;
     } else {
-      // Default: 2 ore (o il massimo disponibile se vicino alla chiusura)
       const defaultFine = formattaMinuti(Math.min(inizioMinuti + 120, maxFineConsentita));
       oraFineEl.value = defaultFine;
     }
@@ -334,7 +351,6 @@ document.addEventListener("DOMContentLoaded", () => {
         selectSpazioEl.appendChild(opt);
       });
 
-      // Mantiene l'aula selezionata se ancora disponibile in questa fascia oraria
       const optMantenuta = [...selectSpazioEl.options].find(o => o.value === spazioPrecedente && !o.disabled);
       if (optMantenuta) {
         selectSpazioEl.value = spazioPrecedente;
