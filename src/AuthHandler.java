@@ -123,20 +123,31 @@ public class AuthHandler implements HttpHandler {
             if (!competenzeStr.isEmpty()) {
                 trovato.profiloTutor.competenze.clear();
                 for (String raw : competenzeStr.split(",")) {
-                    String nomeIns = raw.trim();
-                    if (nomeIns.isEmpty()) continue;
+    String voce = raw.trim();
+    if (voce.isEmpty()) continue;
 
-                    DataStore.Insegnamento ins = DataStore.insegnamenti.stream()
-                        .filter(i -> i.nome.equalsIgnoreCase(nomeIns))
-                        .findFirst()
-                        .orElseGet(() -> {
-                            DataStore.Insegnamento nuovo = new DataStore.Insegnamento("CUSTOM", nomeIns, 6, 1);
-                            DataStore.insegnamenti.add(nuovo);
-                            return nuovo;
-                        });
+    String[] parti = voce.split(":");
+    String chiaveIns = parti[0].trim();
+    int voto = 0;
+    if (parti.length > 1) {
+        try {
+            voto = Integer.parseInt(parti[1].trim());
+        } catch (NumberFormatException ignored) {}
+    }
+    if (chiaveIns.isEmpty()) continue;
 
-                    trovato.profiloTutor.competenze.add(new DataStore.CompetenzaTutor(ins, 0, false));
-                }
+    DataStore.Insegnamento ins = DataStore.insegnamenti.stream()
+        .filter(i -> i.nome.equalsIgnoreCase(chiaveIns) || i.codiceInsegnamento.equalsIgnoreCase(chiaveIns))
+        .findFirst()
+        .orElseGet(() -> {
+            DataStore.Insegnamento nuovo = new DataStore.Insegnamento("CUSTOM", chiaveIns, 6, 1);
+            DataStore.insegnamenti.add(nuovo);
+            return nuovo;
+        });
+
+    trovato.profiloTutor.competenze.add(new DataStore.CompetenzaTutor(ins, voto, false));
+}
+
             }
         } else {
             trovato.disattivaProfiloTutor();

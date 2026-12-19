@@ -152,5 +152,6 @@ async function toggleTutor() {
 
   sessionStorage.setItem('utente', JSON.stringify(data));
   mostraApp(data);
+  if (typeof caricaTutor === 'function') caricaTutor();
 }
 

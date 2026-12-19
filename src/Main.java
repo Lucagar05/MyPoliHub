@@ -7,22 +7,22 @@ public class Main {
     public static void main(String[] args) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
 
-        // Endpoint Person 1 (Auth)
+        // Endpoint Auth
         AuthHandler authHandler = new AuthHandler();
         server.createContext("/api/login", authHandler);
         server.createContext("/api/register", authHandler);
         server.createContext("/api/profilo", authHandler);
         server.createContext("/api/profilo/tutor", authHandler);
 
-        // Endpoint Person 2 (Spazi e Prenotazioni) - 
+        // Endpoint Spazi e Prenotazioni - 
        server.createContext("/api/spazi", new SpaziHandler());
        
-        // Endpoint Person 3 (Tutoring e Materiali) - segnaposto pronto
+        // Endpoint Tutoring e Materiali -
         TutorMaterialiHandler tutorMaterialiHandler = new TutorMaterialiHandler();
         server.createContext("/api/tutor", tutorMaterialiHandler);
         server.createContext("/api/materiali", tutorMaterialiHandler);
 
-        // Serve i file statici dalla cartella web/
+        
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
             if (path.equals("/")) path = "/index.html";

@@ -90,7 +90,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return x - Math.floor(x);
   }
 
-  // Calcola i posti liberi per singolo blocco di 30 minuti (slotMin)
+  
   function calcolaPostiLiberiSlot(spazio, epochDay, dateStr, slotMin, prenotazioniAttive) {
     let idNum = 0;
     for (let i = 0; i < spazio.id.length; i++) idNum += spazio.id.charCodeAt(i) * (i + 1);
@@ -100,9 +100,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let occupatiBase = 0;
     if (statoGiorno === 0) {
-      occupatiBase = 0; // Aula completamente libera tutto il giorno
+      occupatiBase = 0; 
     } else if (statoGiorno === 1) {
-      occupatiBase = spazio.capienzaTotale; // Aula al completo tutto il giorno
+      occupatiBase = spazio.capienzaTotale; 
     } else {
       const minBase = Math.round(spazio.capienzaTotale * 0.15);
       const maxBase = Math.round(spazio.capienzaTotale * 0.70);
@@ -129,7 +129,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return Math.max(0, spazio.capienzaTotale - occupatiBase - prenSlot);
   }
 
-  // Minimo numero di posti liberi garantiti su tutta la fascia [oraInizio, oraFine)
+  
   function calcolaDisponibilitaFascia(spazio, dateStr, oraInizio, oraFine, prenotazioniAttive) {
     if (getMotivoChiusuraLocale(dateStr) !== null) {
       return 0;
