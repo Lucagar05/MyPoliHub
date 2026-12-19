@@ -8,6 +8,7 @@
 <body>
     <!-- SCHERMATA DI LOGIN / REGISTRAZIONE -->
   <div id="login-view" class="card login-box">
+    <img src="logo-poliba.jpg" alt="Logo MyPoliHub" class="logo-login">
     <h1>MyPoliHub</h1>
     <p>Accedi o registrati con le tue credenziali istituzionali PoliBa</p>
 
@@ -39,7 +40,11 @@
   <!-- DASHBOARD PRINCIPALE -->
   <div id="app-view" class="hidden">
     <header>
-      <h2>MyPoliHub</h2>
+      <div class="header-brand">
+  <img src="logo-poliba.jpg" alt="Logo Poliba" class="logo-header">
+  <span>MyPoliHub</span>
+</div>
+
       <div>
         <span id="user-info"></span>
         <button class="secondary" onclick="logout()">Logout</button>
