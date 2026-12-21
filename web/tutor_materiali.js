@@ -103,6 +103,7 @@ async function caricaMateriali() {
       <p><strong>Insegnamento:</strong> ${m.insegnamento} | <strong>Autore:</strong> ${m.autore}</p>
       <p>${m.descrizione || ''}</p>
       <p><strong>File:</strong> ${m.urlStorage} | <strong>Download:</strong> ${m.numDownload}</p>
+      <button type="button" onclick="scaricaMateriale('${m.id}', '${m.urlStorage}')">Scarica</button>
     </div>
   `).join('');
 }
@@ -153,3 +154,18 @@ document.addEventListener('DOMContentLoaded', () => {
   renderTutoring();
   renderMateriali();
 });
+
+async function scaricaMateriale(id, urlStorage) {
+  const res = await fetch('/api/materiali/download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  });
+
+  if (res.ok) {
+    if (urlStorage && urlStorage.startsWith('http')) {
+      window.open(urlStorage, '_blank');
+    }
+    caricaMateriali();
+  }
+}

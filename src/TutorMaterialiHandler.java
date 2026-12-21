@@ -26,6 +26,10 @@ public class TutorMaterialiHandler implements HttpHandler {
             gestisciNuovoMateriale(exchange);
             return;
         }
+        if (path.equals("/api/materiali/download") && method.equals("POST")) {
+          gestisciDownloadMateriale(exchange);
+          return;
+      }
 
         AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Endpoint non trovato\"}");
     }
@@ -131,6 +135,20 @@ public class TutorMaterialiHandler implements HttpHandler {
         DataStore.materiali.add(nuovo);
 
         AuthHandler.inviaRisposta(exchange, 201, "{\"messaggio\":\"Materiale caricato\",\"id\":\"" + nuovoId + "\"}");
+    }
+
+    private void gestisciDownloadMateriale(HttpExchange exchange) throws IOException {
+      String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+      String id = DataStore.estraiCampoJson(body, "id");
+
+      for (DataStore.MaterialeDidattico m : DataStore.materiali) {
+          if (m.idMateriale.equalsIgnoreCase(id)) {
+              m.incrementaDownload();
+              AuthHandler.inviaRisposta(exchange, 200, "{\"numDownload\":" + m.numDownload + "}");
+              return;
+          }
+      }
+      AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Materiale non trovato\"}");
     }
 
     // Utility: legge parametri come ?corso=Ingegneria&votoMin=27
