@@ -39,6 +39,7 @@ public class TutorMaterialiHandler implements HttpHandler {
     private void gestisciListaTutor(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getQuery();
         String filtroCorso = estraiParametroQuery(query, "corso").toLowerCase();
+        String filtroCdl = estraiParametroQuery(query, "corsoDiLaurea").toLowerCase();
         String votoMinStr = estraiParametroQuery(query, "votoMin");
         int votoMin = 0;
         try {
@@ -50,7 +51,7 @@ public class TutorMaterialiHandler implements HttpHandler {
 
         for (DataStore.Studente s : DataStore.studenti) {
             if (s.profiloTutor == null || !s.profiloTutor.attivo) continue;
-
+            if (!filtroCdl.isEmpty() && !s.corsoDiLaurea.toLowerCase().contains(filtroCdl)) continue;
             for (DataStore.CompetenzaTutor c : s.profiloTutor.competenze) {
                 boolean matchCorso = filtroCorso.isEmpty()
                     || c.insegnamento.nome.toLowerCase().contains(filtroCorso)
@@ -64,6 +65,7 @@ public class TutorMaterialiHandler implements HttpHandler {
                         .append("\"nome\":\"").append(escape(s.nome)).append("\",")
                         .append("\"cognome\":\"").append(escape(s.cognome)).append("\",")
                         .append("\"email\":\"").append(escape(s.emailIstituzionale)).append("\",")
+                        .append("\"corsoDiLaurea\":\"").append(escape(s.corsoDiLaurea)).append("\",")
                         .append("\"descrizione\":\"").append(escape(s.profiloTutor.descrizioneTutor)).append("\",")
                         .append("\"linkRiunione\":\"").append(escape(s.profiloTutor.linkRiunione)).append("\",")
                         .append("\"insegnamento\":\"").append(escape(c.insegnamento.nome)).append("\",")

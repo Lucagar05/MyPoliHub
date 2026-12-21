@@ -13,6 +13,7 @@ function renderTutoring() {
     <div class="card">
       <h3>Cerca un Tutor</h3>
       <input type="text" id="filtro-corso" placeholder="Es. Ingegneria del Software o ING-INF/05">
+      <input type="text" id="filtro-cdl" placeholder="Corso di Laurea (es. Informatica)">
       <input type="number" id="filtro-voto" placeholder="Voto minimo (es. 27)" min="18" max="30">
       <button onclick="caricaTutor()">Cerca Tutor</button>
     </div>
@@ -24,10 +25,12 @@ function renderTutoring() {
 
 async function caricaTutor() {
   const corso = document.getElementById('filtro-corso')?.value.trim() || '';
+  const cdl = document.getElementById('filtro-cdl')?.value.trim() || '';
   const votoMin = document.getElementById('filtro-voto')?.value.trim() || '';
 
   const params = new URLSearchParams();
   if (corso) params.append('corso', corso);
+  if (cdl) params.append('corsoDiLaurea', cdl);
   if (votoMin) params.append('votoMin', votoMin);
 
   const url = params.toString() ? `/api/tutor?${params.toString()}` : '/api/tutor';
@@ -43,6 +46,7 @@ async function caricaTutor() {
   lista.innerHTML = tutor.map(t => `
     <div class="card">
       <h4>${t.nome} ${t.cognome}</h4>
+      <p><strong>Corso di Laurea:</strong> ${t.corsoDiLaurea}</p>
       <p><strong>Insegnamento:</strong> ${t.insegnamento} (Voto: ${t.voto}/30)</p>
       <p>${t.descrizione}</p>
       <p><strong>Contatto:</strong> ${t.email}</p>
