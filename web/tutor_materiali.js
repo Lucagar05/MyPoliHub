@@ -5,6 +5,7 @@ function getUtenteCorrente() {
 }
 
 // --- SEZIONE TUTORING ---
+// Crea la barra di ricerca tutor con filtri per insegnamento, corso di laurea e voto
 function renderTutoring() {
   const container = document.getElementById('tab-tutoring');
   if (!container) return;
@@ -23,6 +24,7 @@ function renderTutoring() {
   caricaTutor();
 }
 
+// Recupera i tutor filtrati dal backend e genera le schede
 async function caricaTutor() {
   const corso = document.getElementById('filtro-corso')?.value.trim() || '';
   const cdl = document.getElementById('filtro-cdl')?.value.trim() || '';
@@ -56,6 +58,7 @@ async function caricaTutor() {
 }
 
 // --- SEZIONE MATERIALI E APPUNTI ---
+// Crea il form di caricamento file reali (PDF/PNG/JPG) con licenza obbligatoria
 function renderMateriali() {
   const container = document.getElementById('tab-materiali');
   if (!container) return;
@@ -75,7 +78,7 @@ function renderMateriali() {
           <option value="PNG">PNG</option>
           <option value="JPG">JPG</option>
         </select>
-        <input type="text" id="mat-url" placeholder="Nome file o link (es. appunti_es1.pdf)" required>
+        <input type="file" id="mat-file" accept=".pdf,.png,.jpg,.jpeg" required>
         <label style="display:flex; align-items:center; gap:8px; margin:8px 0;">
           <input type="checkbox" id="mat-licenza" style="width:auto;" required>
           Accetto la licenza aperta Creative Commons (CC BY-NC-SA 4.0)
@@ -91,6 +94,7 @@ function renderMateriali() {
   caricaMateriali();
 }
 
+// Recupera gli appunti dal backend e li mostra togliendo il prefisso tecnico MAT-XXXXXX_ dal nome file
 async function caricaMateriali() {
   const res = await fetch('/api/materiali');
   const materiali = await res.json();
@@ -106,22 +110,40 @@ async function caricaMateriali() {
       <h4>${m.titolo} <small>(${m.formato})</small></h4>
       <p><strong>Insegnamento:</strong> ${m.insegnamento} | <strong>Autore:</strong> ${m.autore}</p>
       <p>${m.descrizione || ''}</p>
-      <p><strong>File:</strong> ${m.urlStorage} | <strong>Download:</strong> ${m.numDownload}</p>
+      <p><strong>File:</strong> ${m.urlStorage.replace(/^MAT-[A-Z0-9]+_/, '')} | <strong>Download:</strong> ${m.numDownload}</p>
       <button type="button" onclick="scaricaMateriale('${m.id}', '${m.urlStorage}')">Scarica</button>
     </div>
   `).join('');
 }
 
+// Valida licenza e file, converte il file in Base64 e lo invia al server
 async function inviaMateriale(e) {
   e.preventDefault();
   const msg = document.getElementById('mat-messaggio');
   const licenza = document.getElementById('mat-licenza').checked;
 
+  // Controllo lato client della licenza Creative Commons (RNF-E3)
   if (!licenza) {
     msg.className = 'error';
     msg.textContent = 'Devi accettare la licenza Creative Commons.';
     return;
   }
+
+  const fileInput = document.getElementById('mat-file');
+  const file = fileInput.files[0];
+  if (!file) {
+    msg.className = 'error';
+    msg.textContent = 'Seleziona un file PDF, PNG o JPG.';
+    return;
+  }
+
+  // Legge il file dal PC e lo converte in Base64 (togliendo l'intestazione iniziale)
+  const base64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 
   const utente = getUtenteCorrente();
   const payload = {
@@ -129,7 +151,8 @@ async function inviaMateriale(e) {
     descrizione: document.getElementById('mat-descrizione').value.trim(),
     codiceInsegnamento: document.getElementById('mat-insegnamento').value,
     formato: document.getElementById('mat-formato').value,
-    urlStorage: document.getElementById('mat-url').value.trim(),
+    urlStorage: file.name,
+    fileBase64: base64,
     autoreEmail: utente ? utente.emailIstituzionale : '',
     licenzaAccettata: licenza
   };
@@ -160,6 +183,7 @@ document.addEventListener('DOMContentLoaded', () => {
   renderMateriali();
 });
 
+// Incrementa il contatore download (POST) e apre il link esterno o il file reale da uploads/ (GET)
 async function scaricaMateriale(id, urlStorage) {
   const res = await fetch('/api/materiali/download', {
     method: 'POST',
@@ -170,6 +194,8 @@ async function scaricaMateriale(id, urlStorage) {
   if (res.ok) {
     if (urlStorage && urlStorage.startsWith('http')) {
       window.open(urlStorage, '_blank');
+    } else {
+      window.open(`/api/materiali/file?id=${encodeURIComponent(id)}`, '_blank');
     }
     caricaMateriali();
   }

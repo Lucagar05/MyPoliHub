@@ -4,9 +4,12 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.Set;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Base64;
 
 public class TutorMaterialiHandler implements HttpHandler {
-    private static final Set<String> FORMATI_AMMESSI = Set.of("PDF", "PNG", "JPG");
+    private static final Set<String> FORMATI_AMMESSI = Set.of("PDF", "PNG", "JPG"); // Formati ammessi dal requisito RS-8.1
     @Override
     public void handle(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
@@ -18,7 +21,7 @@ public class TutorMaterialiHandler implements HttpHandler {
             return;
         }
 
-        // Gestione Materiali (lettura e caricamento)
+        // Gestione Materiali (lettura, caricamento, contatore download e file reale)
         if (path.equals("/api/materiali") && method.equals("GET")) {
             gestisciListaMateriali(exchange);
             return;
@@ -30,12 +33,16 @@ public class TutorMaterialiHandler implements HttpHandler {
         if (path.equals("/api/materiali/download") && method.equals("POST")) {
           gestisciDownloadMateriale(exchange);
           return;
-      }
+        }
+        if (path.equals("/api/materiali/file") && method.equals("GET")) {
+            gestisciFileMateriale(exchange);
+            return;
+        }
 
         AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Endpoint non trovato\"}");
     }
 
-    
+    // 1. Restituisce la lista dei tutor attivi
     private void gestisciListaTutor(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getQuery();
         String filtroCorso = estraiParametroQuery(query, "corso").toLowerCase();
@@ -78,7 +85,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 200, json.toString());
     }
 
-    
+    // 2. Restituisce la lista di tutti gli appunti pubblicati
     private void gestisciListaMateriali(HttpExchange exchange) throws IOException {
         StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < DataStore.materiali.size(); i++) {
@@ -99,7 +106,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 200, json.toString());
     }
 
-    // 3. Salva un nuovo appunto inviato dal sito (con controlli RS-8.1 e RNF-E3)
+    // 3. Salva un nuovo appunto inviato dal sito (con file reale in uploads/ e controlli RS-8.1, RNF-E3)
     private void gestisciNuovoMateriale(HttpExchange exchange) throws IOException {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 
@@ -107,6 +114,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         String descrizione = DataStore.estraiCampoJson(body, "descrizione");
         String formato = DataStore.estraiCampoJson(body, "formato").toUpperCase();
         String urlStorage = DataStore.estraiCampoJson(body, "urlStorage");
+        String fileBase64 = DataStore.estraiCampoJson(body, "fileBase64");
         String codiceIns = DataStore.estraiCampoJson(body, "codiceInsegnamento");
         String autoreEmail = DataStore.estraiCampoJson(body, "autoreEmail");
         String licenzaStr = DataStore.estraiCampoJson(body, "licenzaAccettata");
@@ -147,12 +155,28 @@ public class TutorMaterialiHandler implements HttpHandler {
         }
 
         String nuovoId = "MAT-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        String nomeFileSalvare = urlStorage.isEmpty() ? (nuovoId + "." + formato.toLowerCase()) : urlStorage;
+
+        // Salva il file reale su disco dentro la cartella uploads/
+        if (!fileBase64.isEmpty()) {
+            try {
+                byte[] bytes = Base64.getDecoder().decode(fileBase64);
+                Path cartella = Path.of("uploads");
+                Files.createDirectories(cartella);
+                nomeFileSalvare = nuovoId + "_" + nomeFileSalvare.replaceAll("[^a-zA-Z0-9._-]", "_"); // Prefisso univoco + pulizia caratteri speciali per evitare sovrascritture su disco
+                Files.write(cartella.resolve(nomeFileSalvare), bytes);
+            } catch (IllegalArgumentException e) {
+                AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"File non valido o corrotto.\"}");
+                return;
+            }
+        }
+
         DataStore.MaterialeDidattico nuovo = new DataStore.MaterialeDidattico(
             nuovoId,
             titolo,
             descrizione,
             formato,
-            urlStorage.isEmpty() ? "file_caricato.pdf" : urlStorage,
+            nomeFileSalvare,
             autore,
             ins
         );
@@ -161,6 +185,29 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 201, "{\"messaggio\":\"Materiale caricato\",\"id\":\"" + nuovoId + "\"}");
     }
 
+    // 4. Legge il file fisico da uploads/ e lo invia al browser con il nome originale
+    private void gestisciFileMateriale(HttpExchange exchange) throws IOException {
+    String id = estraiParametroQuery(exchange.getRequestURI().getQuery(), "id");
+    for (DataStore.MaterialeDidattico m : DataStore.materiali) {
+        if (m.idMateriale.equalsIgnoreCase(id)) {
+            Path filePath = Path.of("uploads").resolve(m.urlStorage);
+            if (!Files.exists(filePath)) {
+                AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"File non presente sul server\"}");
+                return;
+            }
+            byte[] bytes = Files.readAllBytes(filePath);
+            String nomeOriginale = m.urlStorage.replaceFirst("^MAT-[A-Z0-9]+_", "");
+            exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + nomeOriginale + "\"");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.getResponseBody().close();
+            return;
+        }
+    }
+    AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Materiale non trovato\"}");
+    }
+
+    // 5. Incrementa il contatore dei download di un materiale
     private void gestisciDownloadMateriale(HttpExchange exchange) throws IOException {
       String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
       String id = DataStore.estraiCampoJson(body, "id");
