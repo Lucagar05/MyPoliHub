@@ -304,7 +304,7 @@ public class DataStore {
         Insegnamento ctrlDig = new Insegnamento("ING-INF/04", "Controllo Digitale", 9, 3);
         insegnamenti.addAll(List.of(ingSw, ctrlDig));
 
-        // Studenti di esempio (con un tutor già attivo)
+        // Studenti di esempio
         Studente s1 = new Studente("U01", "l.garrappa@studenti.poliba.it", "Luca", "Garrappa", "595627", "Ingegneria Informatica e dell'Automazione", "password123");
         Studente s2 = new Studente("U02", "m.rossi@studenti.poliba.it", "Mario", "Rossi", "765432", "Ingegneria Informatica e dell'Automazione", "mario123");
         Studente s3 = new Studente("U03", "g.bianchi@studenti.poliba.it", "Giulia", "Bianchi", "771234", "Ingegneria Informatica e dell'Automazione", "giulia123");
@@ -313,7 +313,7 @@ public class DataStore {
         s2.profiloTutor.competenze.add(new CompetenzaTutor(ingSw, 28, true));
         studenti.addAll(List.of(s1, s2, s3));
 
-        // Spazi di esempio (Aule Didattiche con soglia 15% + Sale Biblioteca)
+        // Spazi di esempio 
         spazi.add(new AulaDidattica("A1", "Aula Magna A1", "Edificio Centrale", 120, "Proiettore, Lavagna Interattiva", 1));
         spazi.add(new AulaDidattica("B1", "Aula Didattica B", "Grandi aule", 100, "Proiettore HD, Prese banco", 2));
         spazi.add(new SalaBiblioteca("BIB0", "Sala Lettura Centrale", "PolyLibrary", 30, 30, 3));
@@ -325,7 +325,7 @@ public class DataStore {
         ));
     }
 
-    // Utility per estrarre stringhe da JSON semplici {"chiave":"valore"}
+    
     public static String estraiCampoJson(String json, String chiave) {
         String pattern = "\"" + chiave + "\":";
         int idx = json.indexOf(pattern);

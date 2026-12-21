@@ -35,7 +35,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Endpoint non trovato\"}");
     }
 
-    // 1. Restituisce la lista dei tutor attivi (con filtri opzionali corso e votoMin)
+    
     private void gestisciListaTutor(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getQuery();
         String filtroCorso = estraiParametroQuery(query, "corso").toLowerCase();
@@ -78,7 +78,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 200, json.toString());
     }
 
-    // 2. Restituisce la lista degli appunti caricati
+    
     private void gestisciListaMateriali(HttpExchange exchange) throws IOException {
         StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < DataStore.materiali.size(); i++) {

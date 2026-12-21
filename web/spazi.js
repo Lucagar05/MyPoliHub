@@ -90,7 +90,6 @@ document.addEventListener("DOMContentLoaded", () => {
     return x - Math.floor(x);
   }
 
-  // Calcola i posti liberi per singolo blocco di 30 minuti (slotMin)
   function calcolaPostiLiberiSlot(spazio, epochDay, dateStr, slotMin, prenotazioniAttive) {
     let idNum = 0;
     for (let i = 0; i < spazio.id.length; i++) idNum += spazio.id.charCodeAt(i) * (i + 1);
@@ -100,9 +99,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let occupatiBase = 0;
     if (statoGiorno === 0) {
-      occupatiBase = 0; // Aula completamente libera tutto il giorno
+      occupatiBase = 0;
     } else if (statoGiorno === 1) {
-      occupatiBase = spazio.capienzaTotale; // Aula al completo tutto il giorno
+      occupatiBase = spazio.capienzaTotale;
     } else {
       const minBase = Math.round(spazio.capienzaTotale * 0.15);
       const maxBase = Math.round(spazio.capienzaTotale * 0.70);
@@ -129,13 +128,10 @@ document.addEventListener("DOMContentLoaded", () => {
     return Math.max(0, spazio.capienzaTotale - occupatiBase - prenSlot);
   }
 
-  // Minimo numero di posti liberi garantiti su tutta la fascia [oraInizio, oraFine)
-  function calcolaDisponibilitaFascia(spazio, dateStr, oraInizio, oraFine, prenotazioniAttive) {
+  function calcolaDisponibilitaFascia(spazio, dateStr, oraInizio, oraFine, prenotazioniAttive, prenotazioniSaleTutor) {
     if (getMotivoChiusuraLocale(dateStr) !== null) {
       return 0;
     }
-    const [y, m, d] = dateStr.split("-").map(Number);
-    const epochDay = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 
     let minInizio = toMinuti(oraInizio);
     let minFine = toMinuti(oraFine);
@@ -143,6 +139,20 @@ document.addEventListener("DOMContentLoaded", () => {
       minInizio = 540;
       minFine = 660;
     }
+
+    if (spazio.soloTutor) {
+      const tuttePrenSala = [...(prenotazioniAttive || []), ...(prenotazioniSaleTutor || [])];
+      const isOccupata = tuttePrenSala.some(p => {
+        if (p.spazioId !== spazio.id || p.data !== dateStr) return false;
+        const pInizio = toMinuti(p.oraInizio);
+        const pFine = toMinuti(p.oraFine);
+        return minInizio < pFine && minFine > pInizio;
+      });
+      return isOccupata ? 0 : 1;
+    }
+
+    const [y, m, d] = dateStr.split("-").map(Number);
+    const epochDay = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
 
     let minLiberi = spazio.capienzaTotale;
     for (let t = minInizio; t < minFine; t += 30) {
@@ -287,14 +297,52 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function getUtenteCorrente() {
     try {
-      return JSON.parse(localStorage.getItem("mypolihub_user")) || { matricola: "000000" };
+      const raw = localStorage.getItem("mypolihub_user");
+      if (!raw) return { matricola: "000000", ruolo: "studente" };
+      const parsed = JSON.parse(raw);
+      return parsed || { matricola: "000000", ruolo: "studente" };
     } catch {
-      return { matricola: "000000" };
+      return { matricola: "000000", ruolo: "studente" };
     }
+  }
+
+  function checkOggettoTutor(obj) {
+    if (!obj || typeof obj !== "object") return false;
+    const ruolo = String(obj.ruolo || obj.role || obj.tipo || "").trim().toLowerCase();
+    return (
+      ruolo === "tutor" ||
+      obj.isTutor === true ||
+      obj.tutor === true ||
+      obj.tutorAttivo === true ||
+      String(obj.tutor || "").toLowerCase() === "true" ||
+      String(obj.tutorAttivo || "").toLowerCase() === "true"
+    );
+  }
+
+  // Verifica lo stato Tutor sia dal localStorage sia interrogando /api/profilo sul backend
+  async function verificaStatoTutor(user) {
+    if (checkOggettoTutor(user)) return true;
+    if (!user || !user.matricola) return false;
+    try {
+      const res = await fetch(`/api/profilo?matricola=${encodeURIComponent(user.matricola)}&_t=${Date.now()}`);
+      if (res.ok) {
+        const profilo = await res.json();
+        const dati = profilo.utente || profilo.user || profilo;
+        if (checkOggettoTutor(dati)) {
+          // Aggiorna anche il localStorage così resta sincronizzato
+          try {
+            localStorage.setItem("mypolihub_user", JSON.stringify({ ...user, ...dati }));
+          } catch (_) {}
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   async function caricaDatiSpazi() {
     const user = getUtenteCorrente();
+    const utenteTutor = await verificaStatoTutor(user);
     const dataSelezionata = dataInput ? dataInput.value : oggiStr;
     const oraInizioSel = (oraInizioEl && !oraInizioEl.disabled) ? oraInizioEl.value : "09:00";
     const oraFineSel = (oraFineEl && !oraFineEl.disabled) ? oraFineEl.value : "11:00";
@@ -314,26 +362,53 @@ document.addEventListener("DOMContentLoaded", () => {
       let almenoUnoDisponibile = false;
 
       data.spazi.forEach(spazio => {
+        const soloTutor = Boolean(spazio.soloTutor) || spazio.id === "SP03" || spazio.id === "SP04";
+        const bloccatoPerRuolo = soloTutor && !utenteTutor;
+
         const liberiEffettivi = calcolaDisponibilitaFascia(
-          spazio,
+          { ...spazio, soloTutor },
           dataSelezionata,
           oraInizioSel,
           oraFineSel,
-          data.prenotazioni
+          data.prenotazioni,
+          data.prenotazioniSaleTutor
         );
-        const disponibile = !isChiuso && liberiEffettivi > 0;
+        const disponibile = !isChiuso && !bloccatoPerRuolo && liberiEffettivi > 0;
         if (disponibile) almenoUnoDisponibile = true;
 
-        const badgeColor = disponibile ? "#16a34a" : "#dc2626";
-        const badgeText = isChiuso
-          ? "Chiuso"
-          : (disponibile ? `${liberiEffettivi} / ${spazio.capienzaTotale} posti liberi` : "Al completo");
+        let badgeColor = "#16a34a";
+        let badgeText = "";
+
+        if (isChiuso) {
+          badgeColor = "#dc2626";
+          badgeText = "Chiuso";
+        } else if (soloTutor) {
+          if (liberiEffettivi > 0) {
+            badgeColor = "#16a34a";
+            badgeText = "Libera";
+          } else {
+            badgeColor = "#dc2626";
+            badgeText = "Occupata";
+          }
+        } else {
+          if (liberiEffettivi > 0) {
+            badgeColor = "#16a34a";
+            badgeText = `${liberiEffettivi} / ${spazio.capienzaTotale} posti liberi`;
+          } else {
+            badgeColor = "#dc2626";
+            badgeText = "Al completo";
+          }
+        }
+
+        const tagTutor = soloTutor
+          ? `<span style="background: #e0e7ff; color: #3730a3; font-size: 0.75em; padding: 2px 7px; border-radius: 6px; margin-left: 6px; font-weight: 600;">Prenotazione riservata ai Tutor</span>`
+          : "";
 
         const card = document.createElement("div");
-        card.style.cssText = "border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; display: flex; justify-content: space-between; align-items: center; background: #f8fafc;";
+        card.style.cssText = `border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; display: flex; justify-content: space-between; align-items: center; background: ${bloccatoPerRuolo ? "#f1f5f9" : "#f8fafc"}; opacity: ${bloccatoPerRuolo ? "0.85" : "1"};`;
         card.innerHTML = `
           <div>
-            <strong>${spazio.nome}</strong><br>
+            <strong>${spazio.nome}</strong>${tagTutor}<br>
             <small style="color: #475569;">${spazio.edificio}</small>
           </div>
           <span style="background: ${badgeColor}; color: white; padding: 4px 10px; border-radius: 12px; font-size: 0.85em; font-weight: bold;">
@@ -344,9 +419,23 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const opt = document.createElement("option");
         opt.value = spazio.id;
-        opt.textContent = isChiuso
-          ? `${spazio.nome} (Chiuso)`
-          : (disponibile ? `${spazio.nome} (${liberiEffettivi} liberi)` : `${spazio.nome} (Al completo)`);
+        if (isChiuso) {
+          opt.textContent = `${spazio.nome} (Chiuso)`;
+        } else if (soloTutor) {
+          if (liberiEffettivi > 0) {
+            opt.textContent = bloccatoPerRuolo
+              ? `${spazio.nome} (Libera - Solo Tutor)`
+              : `${spazio.nome} (Libera)`;
+          } else {
+            opt.textContent = `${spazio.nome} (Occupata)`;
+          }
+        } else {
+          if (liberiEffettivi > 0) {
+            opt.textContent = `${spazio.nome} (${liberiEffettivi} liberi)`;
+          } else {
+            opt.textContent = `${spazio.nome} (Al completo)`;
+          }
+        }
         opt.disabled = !disponibile;
         selectSpazioEl.appendChild(opt);
       });
@@ -403,10 +492,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const user = getUtenteCorrente();
+    const utenteTutor = await verificaStatoTutor(user);
+    const ruoloEffettivo = utenteTutor ? "tutor" : "studente";
     const params = new URLSearchParams();
     params.append("action", "prenota");
     params.append("spazioId", selectSpazioEl.value);
     params.append("matricola", user.matricola || "000000");
+    params.append("ruolo", ruoloEffettivo);
     params.append("data", dataInput.value);
     params.append("oraInizio", oraInizioEl.value);
     params.append("oraFine", oraFineEl.value);
@@ -446,7 +538,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   caricaDatiSpazi();
-  document.querySelectorAll(".tab-btn").forEach(btn => {
-    btn.addEventListener("click", caricaDatiSpazi);
+  document.querySelectorAll(".tab-btn, button").forEach(btn => {
+    btn.addEventListener("click", () => setTimeout(caricaDatiSpazi, 150));
   });
 });

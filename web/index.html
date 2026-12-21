@@ -8,6 +8,7 @@
 <body>
     <!-- SCHERMATA DI LOGIN / REGISTRAZIONE -->
   <div id="login-view" class="card login-box">
+    <img src="logo-poliba.jpg" alt="Logo MyPoliHub" class="logo-login">
     <h1>MyPoliHub</h1>
     <p>Accedi o registrati con le tue credenziali istituzionali PoliBa</p>
 
@@ -39,7 +40,11 @@
   <!-- DASHBOARD PRINCIPALE -->
   <div id="app-view" class="hidden">
     <header>
-      <h2>MyPoliHub</h2>
+      <div class="header-brand">
+  <img src="logo-poliba.jpg" alt="Logo Poliba" class="logo-header">
+  <span>MyPoliHub</span>
+</div>
+
       <div>
         <span id="user-info"></span>
         <button class="secondary" onclick="logout()">Logout</button>
@@ -121,7 +126,7 @@
           <h3>Stato Tutor</h3>
           <p id="tutor-stato-label"></p>
           <input type="text" id="tutor-descrizione" placeholder="Breve descrizione (es. Materie in cui puoi aiutare)">
-          <input type="text" id="tutor-compitenze" placeholder="codice insegnamento (es. ING-INF/05)">
+          <input type="text" id="tutor-competenze" placeholder="Insegnamento o codice (es. ING-INF/05:28, Controllo Digitale:30)">
           <button type="button" id="btn-toggle-tutor" onclick="toggleTutor()"></button>
         </div>
       </section>
