@@ -13,12 +13,14 @@ public class SpaziHandler implements HttpHandler {
         String nome;
         String edificio;
         int capienzaTotale;
+        boolean soloTutor;
 
-        Spazio(String id, String nome, String edificio, int capienzaTotale) {
+        Spazio(String id, String nome, String edificio, int capienzaTotale, boolean soloTutor) {
             this.id = id;
             this.nome = nome;
             this.edificio = edificio;
             this.capienzaTotale = capienzaTotale;
+            this.soloTutor = soloTutor;
         }
     }
 
@@ -46,12 +48,12 @@ public class SpaziHandler implements HttpHandler {
     private static final List<Prenotazione> prenotazioni = new ArrayList<>();
 
     static {
-        spazi.add(new Spazio("SP01", "Polilibrary", "Campus Orabona - Piano 3", 108));
-        spazi.add(new Spazio("SP02", "Biblioteca Brucoli", "Campus Orabona - Piano 2", 40));
-        spazi.add(new Spazio("SP03", "Sala Lavoro di Gruppo 1", "Campus Orabona", 8));
-        spazi.add(new Spazio("SP04", "Sala Lavoro di Gruppo 2", "Campus Orabona", 8));
-        spazi.add(new Spazio("SP05", "Laboratorio Informatica (LABIT)", "Campus Orabona - Piano 2", 30));
-        spazi.add(new Spazio("SP06", "Laboratorio Informatica (Aula 14)", "Campus Orabona - Piano 2", 30));
+        spazi.add(new Spazio("SP01", "Polilibrary", "Campus Orabona - Piano 3", 108, false));
+        spazi.add(new Spazio("SP02", "Biblioteca Brucoli", "Campus Orabona - Piano 2", 40, false));
+        spazi.add(new Spazio("SP03", "Sala Lavoro di Gruppo 1", "Campus Orabona", 8, true));
+        spazi.add(new Spazio("SP04", "Sala Lavoro di Gruppo 2", "Campus Orabona", 8, true));
+        spazi.add(new Spazio("SP05", "Laboratorio Informatica (LABIT)", "Campus Orabona - Piano 2", 30, false));
+        spazi.add(new Spazio("SP06", "Laboratorio Informatica (Aula 14)", "Campus Orabona - Piano 2", 30, false));
     }
 
     @Override
@@ -101,12 +103,25 @@ public class SpaziHandler implements HttpHandler {
             } else {
                 String spazioId = params.get("spazioId");
                 String matricola = params.get("matricola");
+                String ruolo = params.getOrDefault("ruolo", "studente");
                 String data = params.get("data");
                 String oraInizio = params.get("oraInizio");
                 String oraFine = params.get("oraFine");
 
                 if (spazioId == null || matricola == null || data == null || oraInizio == null || oraFine == null || data.isBlank()) {
                     sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"Compila tutti i campi obbligatori.\"}");
+                    return;
+                }
+
+                Spazio target = trovaSpazio(spazioId);
+                if (target == null) {
+                    sendJson(exchange, 404, "{\"ok\":false,\"messaggio\":\"Spazio non valido.\"}");
+                    return;
+                }
+
+                // Controllo accesso riservato esclusivamente ai Tutor per le aule studio di gruppo
+                if (target.soloTutor && !"tutor".equalsIgnoreCase(ruolo)) {
+                    sendJson(exchange, 403, "{\"ok\":false,\"messaggio\":\"Accesso negato: " + escape(target.nome) + " può essere prenotata esclusivamente da un account Tutor.\"}");
                     return;
                 }
 
@@ -140,12 +155,6 @@ public class SpaziHandler implements HttpHandler {
                 int durata = minFine - minInizio;
                 if (durata < 60 || durata > 240) {
                     sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"La prenotazione deve avere una durata minima di 1 ora e massima di 4 ore.\"}");
-                    return;
-                }
-
-                Spazio target = trovaSpazio(spazioId);
-                if (target == null) {
-                    sendJson(exchange, 404, "{\"ok\":false,\"messaggio\":\"Spazio non valido.\"}");
                     return;
                 }
 
@@ -230,24 +239,20 @@ public class SpaziHandler implements HttpHandler {
         return LocalDate.of(year, month, day);
     }
 
-    // Calcola i posti liberi per uno specifico blocco orario di 30 minuti (slotMin)
     private int calcolaPostiLiberiSlot(Spazio s, LocalDate date, String dataStr, int slotMin) {
-        // Stato base dell'aula in quel giorno
         Random dayRoomRand = new Random(date.toEpochDay() * 131L + s.id.hashCode());
         int statoGiorno = dayRoomRand.nextInt(8);
 
         int occupatiBase;
         if (statoGiorno == 0) {
-            occupatiBase = 0; // Giornata vuota per questa aula
+            occupatiBase = 0;
         } else if (statoGiorno == 1) {
-            occupatiBase = s.capienzaTotale; // Giornata sold-out per questa aula
+            occupatiBase = s.capienzaTotale;
         } else {
-            // Livello di affluenza base del giorno (tra 15% e 70%)
             int minBase = (int) Math.round(s.capienzaTotale * 0.15);
             int maxBase = (int) Math.round(s.capienzaTotale * 0.70);
             int baseGiorno = minBase + dayRoomRand.nextInt(Math.max(1, maxBase - minBase + 1));
 
-            // Leggera variazione oraria graduale (es. fascia centrale 10:00-13:00 e 15:00-18:00 più affollate)
             int ora = slotMin / 60;
             int bonusPunta = ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17))
                 ? (int) Math.round(s.capienzaTotale * 0.15)
@@ -258,7 +263,6 @@ public class SpaziHandler implements HttpHandler {
             occupatiBase = Math.min(s.capienzaTotale, baseGiorno + bonusPunta + deltaOrario);
         }
 
-        // Sottrae le prenotazioni reali attive in questo specifico slot di 30 minuti
         int prenotazioniSlot = 0;
         for (Prenotazione p : prenotazioni) {
             if (p.spazioId.equals(s.id) && p.data.equals(dataStr)) {
@@ -273,7 +277,6 @@ public class SpaziHandler implements HttpHandler {
         return Math.max(0, s.capienzaTotale - occupatiBase - prenotazioniSlot);
     }
 
-    // Restituisce il minimo numero di posti liberi garantiti su tutta la fascia [oraInizio, oraFine)
     private int calcolaPostiLiberi(Spazio s, String dataStr, String oraInizio, String oraFine) {
         LocalDate date;
         try {
@@ -337,8 +340,8 @@ public class SpaziHandler implements HttpHandler {
             if (i > 0) sb.append(",");
             int liberi = calcolaPostiLiberi(s, data, oraInizio, oraFine);
             sb.append(String.format(
-                "{\"id\":\"%s\",\"nome\":\"%s\",\"edificio\":\"%s\",\"capienzaTotale\":%d,\"postiLiberi\":%d}",
-                escape(s.id), escape(s.nome), escape(s.edificio), s.capienzaTotale, liberi
+                "{\"id\":\"%s\",\"nome\":\"%s\",\"edificio\":\"%s\",\"capienzaTotale\":%d,\"postiLiberi\":%d,\"soloTutor\":%b}",
+                escape(s.id), escape(s.nome), escape(s.edificio), s.capienzaTotale, liberi, s.soloTutor
             ));
         }
         sb.append("],\"prenotazioni\":[");
