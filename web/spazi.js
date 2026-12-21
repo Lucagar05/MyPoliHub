@@ -335,7 +335,6 @@ document.addEventListener("DOMContentLoaded", () => {
       let almenoUnoDisponibile = false;
 
       data.spazi.forEach(spazio => {
-        // Forza la regola anche lato frontend su SP03/SP04 oltre al flag soloTutor dal server
         const soloTutor = Boolean(spazio.soloTutor) || spazio.id === "SP03" || spazio.id === "SP04";
         const bloccatoPerRuolo = soloTutor && !utenteTutor;
 
@@ -357,10 +356,7 @@ document.addEventListener("DOMContentLoaded", () => {
           badgeColor = "#dc2626";
           badgeText = "Chiuso";
         } else if (soloTutor) {
-          if (bloccatoPerRuolo) {
-            badgeColor = "#64748b";
-            badgeText = "Solo Tutor";
-          } else if (liberiEffettivi > 0) {
+          if (liberiEffettivi > 0) {
             badgeColor = "#16a34a";
             badgeText = "Libera";
           } else {
@@ -378,11 +374,11 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const tagTutor = soloTutor
-          ? `<span style="background: #e0e7ff; color: #3730a3; font-size: 0.75em; padding: 2px 7px; border-radius: 6px; margin-left: 6px; font-weight: 600;">Riservata Tutor</span>`
+          ? `<span style="background: #e0e7ff; color: #3730a3; font-size: 0.75em; padding: 2px 7px; border-radius: 6px; margin-left: 6px; font-weight: 600;">Prenotazione riservata ai Tutor</span>`
           : "";
 
         const card = document.createElement("div");
-        card.style.cssText = `border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; display: flex; justify-content: space-between; align-items: center; background: ${bloccatoPerRuolo ? "#f1f5f9" : "#f8fafc"}; opacity: ${bloccatoPerRuolo ? "0.78" : "1"};`;
+        card.style.cssText = `border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; display: flex; justify-content: space-between; align-items: center; background: ${bloccatoPerRuolo ? "#f1f5f9" : "#f8fafc"}; opacity: ${bloccatoPerRuolo ? "0.85" : "1"};`;
         card.innerHTML = `
           <div>
             <strong>${spazio.nome}</strong>${tagTutor}<br>
@@ -399,10 +395,10 @@ document.addEventListener("DOMContentLoaded", () => {
         if (isChiuso) {
           opt.textContent = `${spazio.nome} (Chiuso)`;
         } else if (soloTutor) {
-          if (bloccatoPerRuolo) {
-            opt.textContent = `${spazio.nome} (Solo Tutor)`;
-          } else if (liberiEffettivi > 0) {
-            opt.textContent = `${spazio.nome} (Libera)`;
+          if (liberiEffettivi > 0) {
+            opt.textContent = bloccatoPerRuolo
+              ? `${spazio.nome} (Libera - Solo Tutor)`
+              : `${spazio.nome} (Libera)`;
           } else {
             opt.textContent = `${spazio.nome} (Occupata)`;
           }
