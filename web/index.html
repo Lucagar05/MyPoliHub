@@ -59,7 +59,7 @@
     </nav>
 
     <main>
-      <!-- RIQUADRO PERSONA 2 -->
+      <!-- RIQUADRO PRENOTAZIONI -->
       <section id="tab-spazi" class="tab-content">
   <div class="card">
     <h2>Prenotazione Aule Studio e Biblioteca</h2>
@@ -88,6 +88,11 @@
           <select id="ora-fine-spazio" required></select>
         </div>
       </div>
+            <div id="gruppo-partecipanti" style="display: none;">
+        <label for="partecipanti-spazio">Numero partecipanti (min. 15% per Aule Grandi):</label>
+        <input type="number" id="partecipanti-spazio" min="1" value="1">
+      </div>
+
 
       <button type="submit">Conferma Prenotazione</button>
     </form>
@@ -101,7 +106,7 @@
 </section>
       
 
-      <!-- RIQUADRI PERSONA 3 -->
+      <!-- RIQUADRI TUTOR -->
       <section id="tab-tutoring" class="tab-content hidden">
         <div class="card"><h3>Modulo Tutoring (In sviluppo - Persona 3)</h3></div>
       </section>

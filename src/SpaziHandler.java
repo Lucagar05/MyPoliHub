@@ -50,8 +50,8 @@ public class SpaziHandler implements HttpHandler {
     static {
         spazi.add(new Spazio("SP01", "Polilibrary", "Campus Orabona - Piano 3", 108, false));
         spazi.add(new Spazio("SP02", "Biblioteca Brucoli", "Campus Orabona - Piano 2", 40, false));
-        spazi.add(new Spazio("SP03", "Sala Lavoro di Gruppo 1", "Campus Orabona", 8, true));
-        spazi.add(new Spazio("SP04", "Sala Lavoro di Gruppo 2", "Campus Orabona", 8, true));
+        spazi.add(new Spazio("SP03", "Aula grande 1", "Campus Orabona", 40, true));
+        spazi.add(new Spazio("SP04", "Aula grande 2", "Campus Orabona", 40, true));
         spazi.add(new Spazio("SP05", "Laboratorio Informatica (LABIT)", "Campus Orabona - Piano 2", 30, false));
         spazi.add(new Spazio("SP06", "Laboratorio Informatica (Aula 14)", "Campus Orabona - Piano 2", 30, false));
     }
@@ -125,6 +125,21 @@ public class SpaziHandler implements HttpHandler {
                     sendJson(exchange, 403, "{\"ok\":false,\"messaggio\":\"Accesso negato: " + escape(target.nome) + " può essere prenotata esclusivamente da un account Tutor.\"}");
                     return;
                 }
+                int numPartecipanti = 1;
+try {
+    numPartecipanti = Integer.parseInt(params.getOrDefault("numPartecipanti", "1").trim());
+} catch (NumberFormatException ignored) {}
+
+if (target.soloTutor) {
+    int minimoRichiesto = (int) Math.ceil(target.capienzaTotale * 0.15);
+    if (numPartecipanti < minimoRichiesto || numPartecipanti > target.capienzaTotale) {
+        sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"Per " + escape(target.nome)
+            + " il numero di partecipanti deve essere compreso tra " + minimoRichiesto
+            + " (min. 15%) e " + target.capienzaTotale + ".\"}");
+        return;
+    }
+}
+
 
                 LocalDate parsedDate;
                 try {

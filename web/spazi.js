@@ -11,6 +11,24 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (!listaSpaziEl) return;
 
+    const gruppoPartecipantiEl = document.getElementById("gruppo-partecipanti");
+  const partecipantiInput = document.getElementById("partecipanti-spazio");
+
+  function aggiornaVisibilitaPartecipanti() {
+    if (!gruppoPartecipantiEl || !selectSpazioEl) return;
+    const isAulaGrande = selectSpazioEl.value === "SP03" || selectSpazioEl.value === "SP04";
+    gruppoPartecipantiEl.style.display = isAulaGrande ? "block" : "none";
+    if (partecipantiInput) {
+      partecipantiInput.required = isAulaGrande;
+      if (!isAulaGrande) partecipantiInput.value = "1";
+    }
+  }
+
+  if (selectSpazioEl) {
+    selectSpazioEl.addEventListener("change", aggiornaVisibilitaPartecipanti);
+  }
+
+
   function calcolaPasqua(year) {
     const a = year % 19;
     const b = Math.floor(year / 100);
@@ -296,15 +314,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function getUtenteCorrente() {
-    try {
-      const raw = localStorage.getItem("mypolihub_user");
-      if (!raw) return { matricola: "000000", ruolo: "studente" };
-      const parsed = JSON.parse(raw);
-      return parsed || { matricola: "000000", ruolo: "studente" };
-    } catch {
-      return { matricola: "000000", ruolo: "studente" };
-    }
+  try {
+    const raw = sessionStorage.getItem("utente") || localStorage.getItem("mypolihub_user");
+    if (!raw) return { matricola: "000000", ruolo: "studente", tutorAttivo: false };
+    const parsed = JSON.parse(raw);
+    return parsed || { matricola: "000000", ruolo: "studente", tutorAttivo: false };
+  } catch {
+    return { matricola: "000000", ruolo: "studente", tutorAttivo: false };
   }
+}
+
 
   function checkOggettoTutor(obj) {
     if (!obj || typeof obj !== "object") return false;
@@ -319,26 +338,10 @@ document.addEventListener("DOMContentLoaded", () => {
     );
   }
 
-  // Verifica lo stato Tutor sia dal localStorage sia interrogando /api/profilo sul backend
-  async function verificaStatoTutor(user) {
-    if (checkOggettoTutor(user)) return true;
-    if (!user || !user.matricola) return false;
-    try {
-      const res = await fetch(`/api/profilo?matricola=${encodeURIComponent(user.matricola)}&_t=${Date.now()}`);
-      if (res.ok) {
-        const profilo = await res.json();
-        const dati = profilo.utente || profilo.user || profilo;
-        if (checkOggettoTutor(dati)) {
-          // Aggiorna anche il localStorage così resta sincronizzato
-          try {
-            localStorage.setItem("mypolihub_user", JSON.stringify({ ...user, ...dati }));
-          } catch (_) {}
-          return true;
-        }
-      }
-    } catch (_) {}
-    return false;
+    async function verificaStatoTutor(user) {
+    return checkOggettoTutor(user);
   }
+
 
   async function caricaDatiSpazi() {
     const user = getUtenteCorrente();
@@ -449,6 +452,7 @@ document.addEventListener("DOMContentLoaded", () => {
           selectSpazioEl.value = primaOpzioneValida.value;
         }
       }
+      aggiornaVisibilitaPartecipanti();
 
       if (submitBtn) {
         submitBtn.disabled = isChiuso || !almenoUnoDisponibile;
@@ -502,6 +506,9 @@ document.addEventListener("DOMContentLoaded", () => {
     params.append("data", dataInput.value);
     params.append("oraInizio", oraInizioEl.value);
     params.append("oraFine", oraFineEl.value);
+    const numPartecipanti = document.getElementById("partecipanti-spazio")?.value || "1";
+params.append("numPartecipanti", numPartecipanti);
+
 
     const res = await fetch("/api/spazi", {
       method: "POST",
