@@ -140,7 +140,6 @@ document.addEventListener("DOMContentLoaded", () => {
       minFine = 660;
     }
 
-    // Per le Sale Lavoro di Gruppo (soloTutor): intera sala -> 1 = Libera, 0 = Occupata
     if (spazio.soloTutor) {
       const tuttePrenSala = [...(prenotazioniAttive || []), ...(prenotazioniSaleTutor || [])];
       const isOccupata = tuttePrenSala.some(p => {
@@ -307,15 +306,43 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  function isUtenteTutor(user) {
-    if (!user) return false;
-    const ruolo = String(user.ruolo || user.role || user.tipo || "").trim().toLowerCase();
-    return ruolo === "tutor" || user.isTutor === true;
+  function checkOggettoTutor(obj) {
+    if (!obj || typeof obj !== "object") return false;
+    const ruolo = String(obj.ruolo || obj.role || obj.tipo || "").trim().toLowerCase();
+    return (
+      ruolo === "tutor" ||
+      obj.isTutor === true ||
+      obj.tutor === true ||
+      obj.tutorAttivo === true ||
+      String(obj.tutor || "").toLowerCase() === "true" ||
+      String(obj.tutorAttivo || "").toLowerCase() === "true"
+    );
+  }
+
+  // Verifica lo stato Tutor sia dal localStorage sia interrogando /api/profilo sul backend
+  async function verificaStatoTutor(user) {
+    if (checkOggettoTutor(user)) return true;
+    if (!user || !user.matricola) return false;
+    try {
+      const res = await fetch(`/api/profilo?matricola=${encodeURIComponent(user.matricola)}&_t=${Date.now()}`);
+      if (res.ok) {
+        const profilo = await res.json();
+        const dati = profilo.utente || profilo.user || profilo;
+        if (checkOggettoTutor(dati)) {
+          // Aggiorna anche il localStorage così resta sincronizzato
+          try {
+            localStorage.setItem("mypolihub_user", JSON.stringify({ ...user, ...dati }));
+          } catch (_) {}
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   async function caricaDatiSpazi() {
     const user = getUtenteCorrente();
-    const utenteTutor = isUtenteTutor(user);
+    const utenteTutor = await verificaStatoTutor(user);
     const dataSelezionata = dataInput ? dataInput.value : oggiStr;
     const oraInizioSel = (oraInizioEl && !oraInizioEl.disabled) ? oraInizioEl.value : "09:00";
     const oraFineSel = (oraFineEl && !oraFineEl.disabled) ? oraFineEl.value : "11:00";
@@ -465,7 +492,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const user = getUtenteCorrente();
-    const ruoloEffettivo = isUtenteTutor(user) ? "tutor" : "studente";
+    const utenteTutor = await verificaStatoTutor(user);
+    const ruoloEffettivo = utenteTutor ? "tutor" : "studente";
     const params = new URLSearchParams();
     params.append("action", "prenota");
     params.append("spazioId", selectSpazioEl.value);
@@ -510,7 +538,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   caricaDatiSpazi();
-  document.querySelectorAll(".tab-btn").forEach(btn => {
-    btn.addEventListener("click", caricaDatiSpazi);
+  document.querySelectorAll(".tab-btn, button").forEach(btn => {
+    btn.addEventListener("click", () => setTimeout(caricaDatiSpazi, 150));
   });
 });
