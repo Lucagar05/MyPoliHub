@@ -103,7 +103,7 @@ public class SpaziHandler implements HttpHandler {
             } else {
                 String spazioId = params.get("spazioId");
                 String matricola = params.get("matricola");
-                String ruolo = params.getOrDefault("ruolo", "studente");
+                String ruolo = params.getOrDefault("ruolo", "studente").trim();
                 String data = params.get("data");
                 String oraInizio = params.get("oraInizio");
                 String oraFine = params.get("oraFine");
@@ -119,8 +119,9 @@ public class SpaziHandler implements HttpHandler {
                     return;
                 }
 
-                // Controllo accesso riservato esclusivamente ai Tutor per le aule studio di gruppo
-                if (target.soloTutor && !"tutor".equalsIgnoreCase(ruolo)) {
+                // Controllo rigoroso: solo l'account Tutor può prenotare le Sale Lavoro di Gruppo
+                boolean isTutor = "tutor".equalsIgnoreCase(ruolo);
+                if (target.soloTutor && !isTutor) {
                     sendJson(exchange, 403, "{\"ok\":false,\"messaggio\":\"Accesso negato: " + escape(target.nome) + " può essere prenotata esclusivamente da un account Tutor.\"}");
                     return;
                 }
@@ -159,7 +160,10 @@ public class SpaziHandler implements HttpHandler {
                 }
 
                 if (calcolaPostiLiberi(target, data, oraInizio, oraFine) <= 0) {
-                    sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"Spazio al completo nella fascia " + oraInizio + " - " + oraFine + "! Prova un altro orario o un'altra aula.\"}");
+                    String msgOccupato = target.soloTutor
+                        ? escape(target.nome) + " risulta già occupata nella fascia " + oraInizio + " - " + oraFine + "!"
+                        : "Spazio al completo nella fascia " + oraInizio + " - " + oraFine + "! Prova un altro orario o un'altra aula.";
+                    sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"" + msgOccupato + "\"}");
                     return;
                 }
 
@@ -177,7 +181,11 @@ public class SpaziHandler implements HttpHandler {
                 String nuovoId = "PR-" + (1000 + prenotazioni.size() + 1);
                 prenotazioni.add(new Prenotazione(nuovoId, target.id, target.nome, matricola, data, oraInizio, oraFine));
 
-                sendJson(exchange, 200, "{\"ok\":true,\"messaggio\":\"Postazione prenotata dalle " + oraInizio + " alle " + oraFine + "! Codice: " + nuovoId + "\"}");
+                String msgConferma = target.soloTutor
+                    ? escape(target.nome) + " prenotata (ora risulta Occupata) dalle " + oraInizio + " alle " + oraFine + "! Codice: " + nuovoId
+                    : "Postazione prenotata dalle " + oraInizio + " alle " + oraFine + "! Codice: " + nuovoId;
+
+                sendJson(exchange, 200, "{\"ok\":true,\"messaggio\":\"" + msgConferma + "\"}");
             }
         } else {
             sendJson(exchange, 405, "{\"ok\":false,\"messaggio\":\"Metodo non consentito\"}");
@@ -240,6 +248,21 @@ public class SpaziHandler implements HttpHandler {
     }
 
     private int calcolaPostiLiberiSlot(Spazio s, LocalDate date, String dataStr, int slotMin) {
+        // Per le Sale Lavoro di Gruppo (soloTutor): si prenota l'intera sala (1 = Libera, 0 = Occupata)
+        if (s.soloTutor) {
+            for (Prenotazione p : prenotazioni) {
+                if (p.spazioId.equals(s.id) && p.data.equals(dataStr)) {
+                    int pInizio = toMinuti(p.oraInizio);
+                    int pFine = toMinuti(p.oraFine);
+                    if (slotMin >= pInizio && slotMin < pFine) {
+                        return 0; // Occupata
+                    }
+                }
+            }
+            return 1; // Libera
+        }
+
+        // Per Biblioteche e Laboratori: calcolo dei singoli posti disponibili
         Random dayRoomRand = new Random(date.toEpochDay() * 131L + s.id.hashCode());
         int statoGiorno = dayRoomRand.nextInt(8);
 
@@ -296,7 +319,7 @@ public class SpaziHandler implements HttpHandler {
             minFine = 660;
         }
 
-        int minLiberi = s.capienzaTotale;
+        int minLiberi = s.soloTutor ? 1 : s.capienzaTotale;
         for (int t = minInizio; t < minFine; t += 30) {
             int liberiSlot = calcolaPostiLiberiSlot(s, date, dataStr, t);
             if (liberiSlot < minLiberi) {
@@ -353,6 +376,20 @@ public class SpaziHandler implements HttpHandler {
                 sb.append(String.format(
                     "{\"idPrenotazione\":\"%s\",\"spazioId\":\"%s\",\"nomeSpazio\":\"%s\",\"data\":\"%s\",\"oraInizio\":\"%s\",\"oraFine\":\"%s\"}",
                     escape(p.idPrenotazione), escape(p.spazioId), escape(p.nomeSpazio), escape(p.data), escape(p.oraInizio), escape(p.oraFine)
+                ));
+            }
+        }
+        // Includi anche tutte le prenotazioni globali delle sale tutor per bloccare l'occupazione tra utenti diversi
+        sb.append("],\"prenotazioniSaleTutor\":[");
+        boolean firstSala = true;
+        for (Prenotazione p : prenotazioni) {
+            Spazio sp = trovaSpazio(p.spazioId);
+            if (sp != null && sp.soloTutor) {
+                if (!firstSala) sb.append(",");
+                firstSala = false;
+                sb.append(String.format(
+                    "{\"spazioId\":\"%s\",\"data\":\"%s\",\"oraInizio\":\"%s\",\"oraFine\":\"%s\"}",
+                    escape(p.spazioId), escape(p.data), escape(p.oraInizio), escape(p.oraFine)
                 ));
             }
         }
