@@ -13,6 +13,7 @@ function renderTutoring() {
     <div class="card">
       <h3>Cerca un Tutor</h3>
       <input type="text" id="filtro-corso" placeholder="Es. Ingegneria del Software o ING-INF/05">
+      <input type="text" id="filtro-cdl" placeholder="Corso di Laurea (es. Informatica)">
       <input type="number" id="filtro-voto" placeholder="Voto minimo (es. 27)" min="18" max="30">
       <button onclick="caricaTutor()">Cerca Tutor</button>
     </div>
@@ -24,10 +25,12 @@ function renderTutoring() {
 
 async function caricaTutor() {
   const corso = document.getElementById('filtro-corso')?.value.trim() || '';
+  const cdl = document.getElementById('filtro-cdl')?.value.trim() || '';
   const votoMin = document.getElementById('filtro-voto')?.value.trim() || '';
 
   const params = new URLSearchParams();
   if (corso) params.append('corso', corso);
+  if (cdl) params.append('corsoDiLaurea', cdl);
   if (votoMin) params.append('votoMin', votoMin);
 
   const url = params.toString() ? `/api/tutor?${params.toString()}` : '/api/tutor';
@@ -43,6 +46,7 @@ async function caricaTutor() {
   lista.innerHTML = tutor.map(t => `
     <div class="card">
       <h4>${t.nome} ${t.cognome}</h4>
+      <p><strong>Corso di Laurea:</strong> ${t.corsoDiLaurea}</p>
       <p><strong>Insegnamento:</strong> ${t.insegnamento} (Voto: ${t.voto}/30)</p>
       <p>${t.descrizione}</p>
       <p><strong>Contatto:</strong> ${t.email}</p>
@@ -103,6 +107,7 @@ async function caricaMateriali() {
       <p><strong>Insegnamento:</strong> ${m.insegnamento} | <strong>Autore:</strong> ${m.autore}</p>
       <p>${m.descrizione || ''}</p>
       <p><strong>File:</strong> ${m.urlStorage} | <strong>Download:</strong> ${m.numDownload}</p>
+      <button type="button" onclick="scaricaMateriale('${m.id}', '${m.urlStorage}')">Scarica</button>
     </div>
   `).join('');
 }
@@ -125,7 +130,8 @@ async function inviaMateriale(e) {
     codiceInsegnamento: document.getElementById('mat-insegnamento').value,
     formato: document.getElementById('mat-formato').value,
     urlStorage: document.getElementById('mat-url').value.trim(),
-    autoreEmail: utente ? utente.emailIstituzionale : ''
+    autoreEmail: utente ? utente.emailIstituzionale : '',
+    licenzaAccettata: licenza
   };
 
   const res = await fetch('/api/materiali', {
@@ -153,3 +159,18 @@ document.addEventListener('DOMContentLoaded', () => {
   renderTutoring();
   renderMateriali();
 });
+
+async function scaricaMateriale(id, urlStorage) {
+  const res = await fetch('/api/materiali/download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id })
+  });
+
+  if (res.ok) {
+    if (urlStorage && urlStorage.startsWith('http')) {
+      window.open(urlStorage, '_blank');
+    }
+    caricaMateriali();
+  }
+}

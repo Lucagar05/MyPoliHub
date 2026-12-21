@@ -3,9 +3,10 @@ import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.Set;
 
 public class TutorMaterialiHandler implements HttpHandler {
-
+    private static final Set<String> FORMATI_AMMESSI = Set.of("PDF", "PNG", "JPG");
     @Override
     public void handle(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath();
@@ -26,6 +27,10 @@ public class TutorMaterialiHandler implements HttpHandler {
             gestisciNuovoMateriale(exchange);
             return;
         }
+        if (path.equals("/api/materiali/download") && method.equals("POST")) {
+          gestisciDownloadMateriale(exchange);
+          return;
+      }
 
         AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Endpoint non trovato\"}");
     }
@@ -34,6 +39,7 @@ public class TutorMaterialiHandler implements HttpHandler {
     private void gestisciListaTutor(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getQuery();
         String filtroCorso = estraiParametroQuery(query, "corso").toLowerCase();
+        String filtroCdl = estraiParametroQuery(query, "corsoDiLaurea").toLowerCase();
         String votoMinStr = estraiParametroQuery(query, "votoMin");
         int votoMin = 0;
         try {
@@ -45,7 +51,7 @@ public class TutorMaterialiHandler implements HttpHandler {
 
         for (DataStore.Studente s : DataStore.studenti) {
             if (s.profiloTutor == null || !s.profiloTutor.attivo) continue;
-
+            if (!filtroCdl.isEmpty() && !s.corsoDiLaurea.toLowerCase().contains(filtroCdl)) continue;
             for (DataStore.CompetenzaTutor c : s.profiloTutor.competenze) {
                 boolean matchCorso = filtroCorso.isEmpty()
                     || c.insegnamento.nome.toLowerCase().contains(filtroCorso)
@@ -59,6 +65,7 @@ public class TutorMaterialiHandler implements HttpHandler {
                         .append("\"nome\":\"").append(escape(s.nome)).append("\",")
                         .append("\"cognome\":\"").append(escape(s.cognome)).append("\",")
                         .append("\"email\":\"").append(escape(s.emailIstituzionale)).append("\",")
+                        .append("\"corsoDiLaurea\":\"").append(escape(s.corsoDiLaurea)).append("\",")
                         .append("\"descrizione\":\"").append(escape(s.profiloTutor.descrizioneTutor)).append("\",")
                         .append("\"linkRiunione\":\"").append(escape(s.profiloTutor.linkRiunione)).append("\",")
                         .append("\"insegnamento\":\"").append(escape(c.insegnamento.nome)).append("\",")
@@ -92,38 +99,59 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 200, json.toString());
     }
 
-    
+    // 3. Salva un nuovo appunto inviato dal sito (con controlli RS-8.1 e RNF-E3)
     private void gestisciNuovoMateriale(HttpExchange exchange) throws IOException {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 
         String titolo = DataStore.estraiCampoJson(body, "titolo");
         String descrizione = DataStore.estraiCampoJson(body, "descrizione");
-        String formato = DataStore.estraiCampoJson(body, "formato");
+        String formato = DataStore.estraiCampoJson(body, "formato").toUpperCase();
         String urlStorage = DataStore.estraiCampoJson(body, "urlStorage");
         String codiceIns = DataStore.estraiCampoJson(body, "codiceInsegnamento");
+        String autoreEmail = DataStore.estraiCampoJson(body, "autoreEmail");
+        String licenzaStr = DataStore.estraiCampoJson(body, "licenzaAccettata");
 
         if (titolo.isEmpty()) {
             AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Il titolo e' obbligatorio\"}");
             return;
         }
+        if (!FORMATI_AMMESSI.contains(formato)) {
+            AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Formato non ammesso. Usa solo PDF, PNG o JPG.\"}");
+            return;
+        }
+        if (!"true".equalsIgnoreCase(licenzaStr)) {
+            AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Devi accettare la licenza Creative Commons (CC BY-NC-SA 4.0).\"}");
+            return;
+        }
 
-        // Trova l'insegnamento (se non corrisponde, usa il primo disponibile)
-        DataStore.Insegnamento ins = DataStore.insegnamenti.get(0);
+        // Cerca l'insegnamento ufficiale PoliBa
+        DataStore.Insegnamento ins = null;
         for (DataStore.Insegnamento i : DataStore.insegnamenti) {
             if (i.codiceInsegnamento.equalsIgnoreCase(codiceIns) || i.nome.equalsIgnoreCase(codiceIns)) {
                 ins = i;
                 break;
             }
         }
+        if (ins == null) {
+            AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Insegnamento ufficiale non valido.\"}");
+            return;
+        }
 
+        // Cerca l'autore reale tramite email (altrimenti usa il primo studente)
         DataStore.Studente autore = DataStore.studenti.get(0);
-        String nuovoId = "MAT-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        for (DataStore.Studente s : DataStore.studenti) {
+            if (s.emailIstituzionale.equalsIgnoreCase(autoreEmail)) {
+                autore = s;
+                break;
+            }
+        }
 
+        String nuovoId = "MAT-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         DataStore.MaterialeDidattico nuovo = new DataStore.MaterialeDidattico(
             nuovoId,
             titolo,
             descrizione,
-            formato.isEmpty() ? "PDF" : formato,
+            formato,
             urlStorage.isEmpty() ? "file_caricato.pdf" : urlStorage,
             autore,
             ins
@@ -133,7 +161,21 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 201, "{\"messaggio\":\"Materiale caricato\",\"id\":\"" + nuovoId + "\"}");
     }
 
-    
+    private void gestisciDownloadMateriale(HttpExchange exchange) throws IOException {
+      String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+      String id = DataStore.estraiCampoJson(body, "id");
+
+      for (DataStore.MaterialeDidattico m : DataStore.materiali) {
+          if (m.idMateriale.equalsIgnoreCase(id)) {
+              m.incrementaDownload();
+              AuthHandler.inviaRisposta(exchange, 200, "{\"numDownload\":" + m.numDownload + "}");
+              return;
+          }
+      }
+      AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Materiale non trovato\"}");
+    }
+
+    // Utility: legge parametri come ?corso=Ingegneria&votoMin=27
     private String estraiParametroQuery(String query, String chiave) {
         if (query == null || query.isEmpty()) return "";
         for (String coppia : query.split("&")) {
@@ -145,9 +187,12 @@ public class TutorMaterialiHandler implements HttpHandler {
         return "";
     }
 
-    
+    // Utility: evita errori nel JSON se ci sono virgolette, a capo o valori null
     private String escape(String s) {
         if (s == null) return "";
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+        return s.replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "");
     }
 }
