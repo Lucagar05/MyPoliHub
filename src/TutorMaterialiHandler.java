@@ -30,7 +30,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Endpoint non trovato\"}");
     }
 
-    // 1. Restituisce la lista dei tutor attivi (con filtri opzionali corso e votoMin)
+    
     private void gestisciListaTutor(HttpExchange exchange) throws IOException {
         String query = exchange.getRequestURI().getQuery();
         String filtroCorso = estraiParametroQuery(query, "corso").toLowerCase();
@@ -71,7 +71,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 200, json.toString());
     }
 
-    // 2. Restituisce la lista degli appunti caricati
+    
     private void gestisciListaMateriali(HttpExchange exchange) throws IOException {
         StringBuilder json = new StringBuilder("[");
         for (int i = 0; i < DataStore.materiali.size(); i++) {
@@ -92,7 +92,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 200, json.toString());
     }
 
-    // 3. Salva un nuovo appunto inviato dal sito
+    
     private void gestisciNuovoMateriale(HttpExchange exchange) throws IOException {
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 
@@ -133,7 +133,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 201, "{\"messaggio\":\"Materiale caricato\",\"id\":\"" + nuovoId + "\"}");
     }
 
-    // Utility: legge parametri come ?corso=Ingegneria&votoMin=27
+    
     private String estraiParametroQuery(String query, String chiave) {
         if (query == null || query.isEmpty()) return "";
         for (String coppia : query.split("&")) {
@@ -145,7 +145,7 @@ public class TutorMaterialiHandler implements HttpHandler {
         return "";
     }
 
-    // Utility: evita errori nel JSON se ci sono virgolette o valori null
+    
     private String escape(String s) {
         if (s == null) return "";
         return s.replace("\\", "\\\\").replace("\"", "\\\"");
