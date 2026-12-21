@@ -126,7 +126,8 @@ async function inviaMateriale(e) {
     codiceInsegnamento: document.getElementById('mat-insegnamento').value,
     formato: document.getElementById('mat-formato').value,
     urlStorage: document.getElementById('mat-url').value.trim(),
-    autoreEmail: utente ? utente.emailIstituzionale : ''
+    autoreEmail: utente ? utente.emailIstituzionale : '',
+    licenzaAccettata: licenza
   };
 
   const res = await fetch('/api/materiali', {
