@@ -11,24 +11,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (!listaSpaziEl) return;
 
-    const gruppoPartecipantiEl = document.getElementById("gruppo-partecipanti");
-  const partecipantiInput = document.getElementById("partecipanti-spazio");
-
-  function aggiornaVisibilitaPartecipanti() {
-    if (!gruppoPartecipantiEl || !selectSpazioEl) return;
-    const isAulaGrande = selectSpazioEl.value === "SP03" || selectSpazioEl.value === "SP04";
-    gruppoPartecipantiEl.style.display = isAulaGrande ? "block" : "none";
-    if (partecipantiInput) {
-      partecipantiInput.required = isAulaGrande;
-      if (!isAulaGrande) partecipantiInput.value = "1";
-    }
-  }
-
-  if (selectSpazioEl) {
-    selectSpazioEl.addEventListener("change", aggiornaVisibilitaPartecipanti);
-  }
-
-
   function calcolaPasqua(year) {
     const a = year % 19;
     const b = Math.floor(year / 100);
@@ -103,38 +85,21 @@ document.addEventListener("DOMContentLoaded", () => {
     return h * 60 + m;
   }
 
-  function pseudoRand(seed) {
-    const x = Math.abs(Math.sin(seed) * 43758.5453123);
-    return x - Math.floor(x);
-  }
-
+  // Formula identica al server Java per garantire 100% di coerenza sui posti disponibili
   function calcolaPostiLiberiSlot(spazio, epochDay, dateStr, slotMin, prenotazioniAttive) {
     let idNum = 0;
-    for (let i = 0; i < spazio.id.length; i++) idNum += spazio.id.charCodeAt(i) * (i + 1);
-
-    const baseSeed = epochDay * 131 + idNum * 19;
-    const statoGiorno = Math.floor(pseudoRand(baseSeed) * 8);
-
-    let occupatiBase = 0;
-    if (statoGiorno === 0) {
-      occupatiBase = 0;
-    } else if (statoGiorno === 1) {
-      occupatiBase = spazio.capienzaTotale;
-    } else {
-      const minBase = Math.round(spazio.capienzaTotale * 0.15);
-      const maxBase = Math.round(spazio.capienzaTotale * 0.70);
-      const baseGiorno = minBase + Math.floor(pseudoRand(baseSeed + 3.7) * Math.max(1, maxBase - minBase + 1));
-
-      const ora = Math.floor(slotMin / 60);
-      const bonusPunta = ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17))
-        ? Math.round(spazio.capienzaTotale * 0.15)
-        : 0;
-
-      const deltaOrario = Math.floor(
-        pseudoRand(baseSeed + (slotMin / 30) * 7.13) * Math.max(2, Math.floor(spazio.capienzaTotale / 8) + 1)
-      );
-      occupatiBase = Math.min(spazio.capienzaTotale, baseGiorno + bonusPunta + deltaOrario);
+    for (let i = 0; i < spazio.id.length; i++) {
+      idNum += spazio.id.charCodeAt(i) * (i + 1);
     }
+
+    const seed = Math.abs(epochDay * 37 + idNum * 13 + Math.floor(slotMin / 30) * 7);
+    let percOccupata = 15 + (seed % 51);
+    const ora = Math.floor(slotMin / 60);
+    if ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17)) {
+      percOccupata = Math.min(80, percOccupata + 12);
+    }
+
+    const occupatiBase = Math.round(spazio.capienzaTotale * (percOccupata / 100.0));
 
     const prenSlot = (prenotazioniAttive || []).filter(p => {
       if (p.spazioId !== spazio.id || p.data !== dateStr) return false;
@@ -182,15 +147,32 @@ document.addEventListener("DOMContentLoaded", () => {
     return minLiberi;
   }
 
+  // Finestra di prenotazione: da oggi fino a massimo +2 giorni (es. il 25 si prenota fino al 27)
   const oggiDate = new Date();
+  oggiDate.setHours(0, 0, 0, 0);
   const oggiStr = formatDateISO(oggiDate);
+
+  const maxDateObj = new Date(oggiDate);
+  maxDateObj.setDate(oggiDate.getDate() + 2);
+  const maxStr = formatDateISO(maxDateObj);
+
   if (dataInput) {
     dataInput.min = oggiStr;
+    dataInput.max = maxStr;
+
     const primaDataAperta = new Date(oggiDate);
-    while (getMotivoChiusuraLocale(formatDateISO(primaDataAperta)) !== null) {
+    while (
+      getMotivoChiusuraLocale(formatDateISO(primaDataAperta)) !== null &&
+      primaDataAperta <= maxDateObj
+    ) {
       primaDataAperta.setDate(primaDataAperta.getDate() + 1);
     }
-    dataInput.value = formatDateISO(primaDataAperta);
+    dataInput.value = primaDataAperta <= maxDateObj ? formatDateISO(primaDataAperta) : oggiStr;
+  }
+
+  function isDataFuoriFinestra(dateStr) {
+    if (!dateStr) return false;
+    return dateStr < oggiStr || dateStr > maxStr;
   }
 
   function formattaMinuti(minutiTotali) {
@@ -214,6 +196,26 @@ document.addEventListener("DOMContentLoaded", () => {
 
     oraInizioEl.innerHTML = "";
     oraFineEl.innerHTML = "";
+
+    if (isDataFuoriFinestra(dateStr)) {
+      const optBloccato1 = document.createElement("option");
+      optBloccato1.value = "";
+      optBloccato1.textContent = "Non prenotabile";
+      oraInizioEl.appendChild(optBloccato1);
+
+      const optBloccato2 = document.createElement("option");
+      optBloccato2.value = "";
+      optBloccato2.textContent = "Non prenotabile";
+      oraFineEl.appendChild(optBloccato2);
+
+      oraInizioEl.disabled = true;
+      oraFineEl.disabled = true;
+      if (submitBtn) submitBtn.disabled = true;
+
+      esitoEl.textContent = `Puoi prenotare con al massimo 2 giorni di anticipo (dal ${oggiStr} al ${maxStr}).`;
+      esitoEl.style.color = "#dc2626";
+      return;
+    }
 
     if (chiusura === 0) {
       const optChiuso1 = document.createElement("option");
@@ -314,43 +316,55 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function getUtenteCorrente() {
-  try {
-    const raw = sessionStorage.getItem("utente") || localStorage.getItem("mypolihub_user");
-    if (!raw) return { matricola: "000000", ruolo: "studente", tutorAttivo: false };
-    const parsed = JSON.parse(raw);
-    return parsed || { matricola: "000000", ruolo: "studente", tutorAttivo: false };
-  } catch {
-    return { matricola: "000000", ruolo: "studente", tutorAttivo: false };
-  }
-}
-
-
-  function checkOggettoTutor(obj) {
-    if (!obj || typeof obj !== "object") return false;
-    const ruolo = String(obj.ruolo || obj.role || obj.tipo || "").trim().toLowerCase();
-    return (
-      ruolo === "tutor" ||
-      obj.isTutor === true ||
-      obj.tutor === true ||
-      obj.tutorAttivo === true ||
-      String(obj.tutor || "").toLowerCase() === "true" ||
-      String(obj.tutorAttivo || "").toLowerCase() === "true"
-    );
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        const raw = localStorage.getItem(key);
+        if (raw && raw.startsWith("{") && raw.includes("matricola")) {
+          return JSON.parse(raw);
+        }
+      }
+      const raw = localStorage.getItem("mypolihub_user");
+      return raw ? JSON.parse(raw) : { matricola: "000000" };
+    } catch {
+      return { matricola: "000000" };
+    }
   }
 
-    async function verificaStatoTutor(user) {
-    return checkOggettoTutor(user);
-  }
+  function isUtenteTutor(user) {
+    const testoPagina = (document.body.innerText || "").toUpperCase();
+    if (testoPagina.includes("TUTOR ATTIVO") || testoPagina.includes("DISATTIVA TUTOR")) {
+      return true;
+    }
+    if (testoPagina.includes("TUTOR NON ATTIVO") || testoPagina.includes("DIVENTA TUTOR")) {
+      return false;
+    }
 
+    if (user && typeof user === "object") {
+      const str = JSON.stringify(user).toLowerCase();
+      if (
+        str.includes('"tutor":true') ||
+        str.includes('"istutor":true') ||
+        str.includes('"tutorattivo":true') ||
+        str.includes('"ruolo":"tutor"') ||
+        str.includes('"role":"tutor"') ||
+        str.includes('"tipo":"tutor"')
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   async function caricaDatiSpazi() {
     const user = getUtenteCorrente();
-    const utenteTutor = await verificaStatoTutor(user);
+    const utenteTutor = isUtenteTutor(user);
     const dataSelezionata = dataInput ? dataInput.value : oggiStr;
     const oraInizioSel = (oraInizioEl && !oraInizioEl.disabled) ? oraInizioEl.value : "09:00";
     const oraFineSel = (oraFineEl && !oraFineEl.disabled) ? oraFineEl.value : "11:00";
     const motivoChiusura = getMotivoChiusuraLocale(dataSelezionata);
-    const isChiuso = motivoChiusura !== null;
+    const fuoriFinestra = isDataFuoriFinestra(dataSelezionata);
+    const isChiuso = motivoChiusura !== null || fuoriFinestra;
 
     try {
       const res = await fetch(
@@ -382,7 +396,10 @@ document.addEventListener("DOMContentLoaded", () => {
         let badgeColor = "#16a34a";
         let badgeText = "";
 
-        if (isChiuso) {
+        if (fuoriFinestra) {
+          badgeColor = "#64748b";
+          badgeText = "Non ancora prenotabile";
+        } else if (motivoChiusura !== null) {
           badgeColor = "#dc2626";
           badgeText = "Chiuso";
         } else if (soloTutor) {
@@ -422,7 +439,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const opt = document.createElement("option");
         opt.value = spazio.id;
-        if (isChiuso) {
+        if (fuoriFinestra) {
+          opt.textContent = `${spazio.nome} (Non ancora prenotabile)`;
+        } else if (motivoChiusura !== null) {
           opt.textContent = `${spazio.nome} (Chiuso)`;
         } else if (soloTutor) {
           if (liberiEffettivi > 0) {
@@ -452,7 +471,6 @@ document.addEventListener("DOMContentLoaded", () => {
           selectSpazioEl.value = primaOpzioneValida.value;
         }
       }
-      aggiornaVisibilitaPartecipanti();
 
       if (submitBtn) {
         submitBtn.disabled = isChiuso || !almenoUnoDisponibile;
@@ -467,7 +485,7 @@ document.addEventListener("DOMContentLoaded", () => {
           row.style.cssText = "border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;";
           row.innerHTML = `
             <div>
-              <strong>${p.nomeSpazio}</strong> (${p.idPrenotazione})<br>
+              <strong>${p.nomeSpazio}</strong><br>
               <small>Data: <b>${p.data}</b> | Orario: <b>${p.oraInizio} - ${p.oraFine}</b></small>
             </div>
             <button type="button" class="secondary btn-annulla-spazio" data-id="${p.idPrenotazione}" style="width: auto; padding: 6px 12px;">
@@ -488,7 +506,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   formPrenota.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const motivo = getMotivoChiusuraLocale(dataInput ? dataInput.value : "");
+    const dateVal = dataInput ? dataInput.value : "";
+    if (isDataFuoriFinestra(dateVal)) {
+      esitoEl.textContent = `Puoi prenotare con al massimo 2 giorni di anticipo (dal ${oggiStr} al ${maxStr}).`;
+      esitoEl.style.color = "#dc2626";
+      return;
+    }
+
+    const motivo = getMotivoChiusuraLocale(dateVal);
     if (motivo) {
       esitoEl.textContent = motivo;
       esitoEl.style.color = "#dc2626";
@@ -496,19 +521,15 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const user = getUtenteCorrente();
-    const utenteTutor = await verificaStatoTutor(user);
-    const ruoloEffettivo = utenteTutor ? "tutor" : "studente";
+    const ruoloEffettivo = isUtenteTutor(user) ? "tutor" : "studente";
     const params = new URLSearchParams();
     params.append("action", "prenota");
     params.append("spazioId", selectSpazioEl.value);
     params.append("matricola", user.matricola || "000000");
     params.append("ruolo", ruoloEffettivo);
-    params.append("data", dataInput.value);
+    params.append("data", dateVal);
     params.append("oraInizio", oraInizioEl.value);
     params.append("oraFine", oraFineEl.value);
-    const numPartecipanti = document.getElementById("partecipanti-spazio")?.value || "1";
-params.append("numPartecipanti", numPartecipanti);
-
 
     const res = await fetch("/api/spazi", {
       method: "POST",
@@ -546,6 +567,6 @@ params.append("numPartecipanti", numPartecipanti);
 
   caricaDatiSpazi();
   document.querySelectorAll(".tab-btn, button").forEach(btn => {
-    btn.addEventListener("click", () => setTimeout(caricaDatiSpazi, 150));
+    btn.addEventListener("click", () => setTimeout(caricaDatiSpazi, 200));
   });
 });
