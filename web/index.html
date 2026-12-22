@@ -55,6 +55,7 @@
       <button class="tab-btn active" onclick="apriTab('tab-spazi', this)">Prenota Spazi</button>
       <button class="tab-btn" onclick="apriTab('tab-tutoring', this)">Tutoring</button>
       <button class="tab-btn" onclick="apriTab('tab-materiali', this)">Appunti & Materiali</button>
+      <button class="tab-btn" id="btn-chat" onclick="apriTab('tab-chat', this); caricaCanaliChat();">Chat</button>
       <button class="tab-btn" onclick="apriTab('tab-profilo', this)">Profilo</button>
     </nav>
 
@@ -114,7 +115,9 @@
       <section id="tab-materiali" class="tab-content hidden">
         <div class="card"><h3>Modulo Materiali (In sviluppo - Persona 3)</h3></div>
       </section>
-            <!-- RIQUADRO PROFILO (PERSONA 1) -->
+
+      <section id="tab-chat" class="tab-content hidden"></section>
+            <!-- RIQUADRO PROFILO -->
       <section id="tab-profilo" class="tab-content hidden">
         <div class="card">
           <h3>Il mio Profilo</h3>
