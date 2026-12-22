@@ -2,7 +2,6 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
@@ -45,57 +44,16 @@ public class SpaziHandler implements HttpHandler {
         }
     }
 
-    private static final Path FILE_PRENOTAZIONI = Paths.get("prenotazioni_spazi.txt");
     private static final List<Spazio> spazi = new ArrayList<>();
     private static final List<Prenotazione> prenotazioni = new ArrayList<>();
 
     static {
         spazi.add(new Spazio("SP01", "Polilibrary", "Campus Orabona - Piano 3", 108, false));
         spazi.add(new Spazio("SP02", "Biblioteca Brucoli", "Campus Orabona - Piano 2", 40, false));
-        spazi.add(new Spazio("SP03", "Sala Lavoro di Gruppo 1", "Campus Orabona", 8, true));
-        spazi.add(new Spazio("SP04", "Sala Lavoro di Gruppo 2", "Campus Orabona", 8, true));
+        spazi.add(new Spazio("SP03", "Aula grande 1", "Campus Orabona", 40, true));
+        spazi.add(new Spazio("SP04", "Aula grande 2", "Campus Orabona", 40, true));
         spazi.add(new Spazio("SP05", "Laboratorio Informatica (LABIT)", "Campus Orabona - Piano 2", 30, false));
         spazi.add(new Spazio("SP06", "Laboratorio Informatica (Aula 14)", "Campus Orabona - Piano 2", 30, false));
-        caricaPrenotazioniDaFile();
-    }
-
-    private static synchronized void salvaPrenotazioniSuFile() {
-        List<String> righe = new ArrayList<>();
-        for (Prenotazione p : prenotazioni) {
-            righe.add(String.join("|",
-                p.idPrenotazione.replace("|", ""),
-                p.spazioId.replace("|", ""),
-                p.nomeSpazio.replace("|", ""),
-                p.matricola.replace("|", ""),
-                p.data.replace("|", ""),
-                p.oraInizio.replace("|", ""),
-                p.oraFine.replace("|", "")
-            ));
-        }
-        try {
-            Files.write(FILE_PRENOTAZIONI, righe, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            System.err.println("Errore salvataggio prenotazioni: " + e.getMessage());
-        }
-    }
-
-    private static synchronized void caricaPrenotazioniDaFile() {
-        prenotazioni.clear();
-        if (!Files.exists(FILE_PRENOTAZIONI)) return;
-        try {
-            List<String> righe = Files.readAllLines(FILE_PRENOTAZIONI, StandardCharsets.UTF_8);
-            for (String riga : righe) {
-                if (riga.isBlank()) continue;
-                String[] parts = riga.split("\\|", -1);
-                if (parts.length == 7) {
-                    prenotazioni.add(new Prenotazione(
-                        parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
-                    ));
-                }
-            }
-        } catch (IOException e) {
-            System.err.println("Errore lettura prenotazioni: " + e.getMessage());
-        }
     }
 
     @Override
@@ -128,18 +86,13 @@ public class SpaziHandler implements HttpHandler {
             if ("cancella".equalsIgnoreCase(action)) {
                 String idPren = params.get("idPrenotazione");
                 boolean rimossa = false;
-                synchronized (SpaziHandler.class) {
-                    Iterator<Prenotazione> it = prenotazioni.iterator();
-                    while (it.hasNext()) {
-                        Prenotazione p = it.next();
-                        if (p.idPrenotazione.equals(idPren)) {
-                            it.remove();
-                            rimossa = true;
-                            break;
-                        }
-                    }
-                    if (rimossa) {
-                        salvaPrenotazioniSuFile();
+                Iterator<Prenotazione> it = prenotazioni.iterator();
+                while (it.hasNext()) {
+                    Prenotazione p = it.next();
+                    if (p.idPrenotazione.equals(idPren)) {
+                        it.remove();
+                        rimossa = true;
+                        break;
                     }
                 }
                 if (rimossa) {
@@ -166,29 +119,33 @@ public class SpaziHandler implements HttpHandler {
                     return;
                 }
 
+                // Controllo rigoroso: solo l'account Tutor può prenotare le Sale Lavoro di Gruppo
                 boolean isTutor = "tutor".equalsIgnoreCase(ruolo);
                 if (target.soloTutor && !isTutor) {
                     sendJson(exchange, 403, "{\"ok\":false,\"messaggio\":\"Accesso negato: " + escape(target.nome) + " può essere prenotata esclusivamente da un account Tutor.\"}");
                     return;
                 }
+                int numPartecipanti = 1;
+try {
+    numPartecipanti = Integer.parseInt(params.getOrDefault("numPartecipanti", "1").trim());
+} catch (NumberFormatException ignored) {}
+
+if (target.soloTutor) {
+    int minimoRichiesto = (int) Math.ceil(target.capienzaTotale * 0.15);
+    if (numPartecipanti < minimoRichiesto || numPartecipanti > target.capienzaTotale) {
+        sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"Per " + escape(target.nome)
+            + " il numero di partecipanti deve essere compreso tra " + minimoRichiesto
+            + " (min. 15%) e " + target.capienzaTotale + ".\"}");
+        return;
+    }
+}
+
 
                 LocalDate parsedDate;
                 try {
                     parsedDate = LocalDate.parse(data);
                 } catch (Exception e) {
                     sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"Data non valida.\"}");
-                    return;
-                }
-
-                // Controllo finestra massima di prenotazione: da oggi fino a massimo 2 giorni in avanti
-                LocalDate oggi = LocalDate.now();
-                LocalDate maxDataPrenotabile = oggi.plusDays(2);
-                if (parsedDate.isBefore(oggi)) {
-                    sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"Non è possibile prenotare per una data passata.\"}");
-                    return;
-                }
-                if (parsedDate.isAfter(maxDataPrenotabile)) {
-                    sendJson(exchange, 400, "{\"ok\":false,\"messaggio\":\"È possibile prenotare con al massimo 2 giorni di anticipo (fino al " + maxDataPrenotabile + ").\"}");
                     return;
                 }
 
@@ -217,34 +174,31 @@ public class SpaziHandler implements HttpHandler {
                     return;
                 }
 
-                synchronized (SpaziHandler.class) {
-                    if (calcolaPostiLiberi(target, data, oraInizio, oraFine) <= 0) {
-                        String msgOccupato = target.soloTutor
-                            ? escape(target.nome) + " risulta già occupata nella fascia " + oraInizio + " - " + oraFine + "!"
-                            : "Spazio al completo nella fascia " + oraInizio + " - " + oraFine + "! Prova un altro orario o un'altra aula.";
-                        sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"" + msgOccupato + "\"}");
-                        return;
-                    }
-
-                    for (Prenotazione p : prenotazioni) {
-                        if (p.matricola.equals(matricola) && p.data.equals(data)) {
-                            int pInizio = toMinuti(p.oraInizio);
-                            int pFine = toMinuti(p.oraFine);
-                            if (minInizio < pFine && minFine > pInizio) {
-                                sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"Hai già una prenotazione che si sovrappone a questo orario (" + p.oraInizio + " - " + p.oraFine + ").\"}");
-                                return;
-                            }
-                        }
-                    }
-
-                    String nuovoId = "PR-" + System.currentTimeMillis();
-                    prenotazioni.add(new Prenotazione(nuovoId, target.id, target.nome, matricola, data, oraInizio, oraFine));
-                    salvaPrenotazioniSuFile();
+                if (calcolaPostiLiberi(target, data, oraInizio, oraFine) <= 0) {
+                    String msgOccupato = target.soloTutor
+                        ? escape(target.nome) + " risulta già occupata nella fascia " + oraInizio + " - " + oraFine + "!"
+                        : "Spazio al completo nella fascia " + oraInizio + " - " + oraFine + "! Prova un altro orario o un'altra aula.";
+                    sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"" + msgOccupato + "\"}");
+                    return;
                 }
 
+                for (Prenotazione p : prenotazioni) {
+                    if (p.matricola.equals(matricola) && p.data.equals(data)) {
+                        int pInizio = toMinuti(p.oraInizio);
+                        int pFine = toMinuti(p.oraFine);
+                        if (minInizio < pFine && minFine > pInizio) {
+                            sendJson(exchange, 409, "{\"ok\":false,\"messaggio\":\"Hai già una prenotazione che si sovrappone a questo orario (" + p.oraInizio + " - " + p.oraFine + ").\"}");
+                            return;
+                        }
+                    }
+                }
+
+                String nuovoId = "PR-" + (1000 + prenotazioni.size() + 1);
+                prenotazioni.add(new Prenotazione(nuovoId, target.id, target.nome, matricola, data, oraInizio, oraFine));
+
                 String msgConferma = target.soloTutor
-                    ? escape(target.nome) + " prenotata dalle " + oraInizio + " alle " + oraFine + "."
-                    : "Postazione prenotata dalle " + oraInizio + " alle " + oraFine + ".";
+                    ? escape(target.nome) + " prenotata (ora risulta Occupata) dalle " + oraInizio + " alle " + oraFine + "! Codice: " + nuovoId
+                    : "Postazione prenotata dalle " + oraInizio + " alle " + oraFine + "! Codice: " + nuovoId;
 
                 sendJson(exchange, 200, "{\"ok\":true,\"messaggio\":\"" + msgConferma + "\"}");
             }
@@ -308,36 +262,44 @@ public class SpaziHandler implements HttpHandler {
         return LocalDate.of(year, month, day);
     }
 
-    // Calcolo deterministico identico tra Java e JavaScript
     private int calcolaPostiLiberiSlot(Spazio s, LocalDate date, String dataStr, int slotMin) {
+        // Per le Sale Lavoro di Gruppo (soloTutor): si prenota l'intera sala (1 = Libera, 0 = Occupata)
         if (s.soloTutor) {
             for (Prenotazione p : prenotazioni) {
                 if (p.spazioId.equals(s.id) && p.data.equals(dataStr)) {
                     int pInizio = toMinuti(p.oraInizio);
                     int pFine = toMinuti(p.oraFine);
                     if (slotMin >= pInizio && slotMin < pFine) {
-                        return 0;
+                        return 0; // Occupata
                     }
                 }
             }
-            return 1;
+            return 1; // Libera
         }
 
-        int idNum = 0;
-        for (int i = 0; i < s.id.length(); i++) {
-            idNum += s.id.charAt(i) * (i + 1);
-        }
-        long epochDay = date.toEpochDay();
-        long seed = Math.abs(epochDay * 37L + idNum * 13L + (slotMin / 30) * 7L);
+        // Per Biblioteche e Laboratori: calcolo dei singoli posti disponibili
+        Random dayRoomRand = new Random(date.toEpochDay() * 131L + s.id.hashCode());
+        int statoGiorno = dayRoomRand.nextInt(8);
 
-        // Occupazione base realistica tra il 15% e il 65% della capienza (mai 100% bloccata a priori)
-        int percOccupata = 15 + (int) (seed % 51);
-        int ora = slotMin / 60;
-        if ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17)) {
-            percOccupata = Math.min(80, percOccupata + 12);
-        }
+        int occupatiBase;
+        if (statoGiorno == 0) {
+            occupatiBase = 0;
+        } else if (statoGiorno == 1) {
+            occupatiBase = s.capienzaTotale;
+        } else {
+            int minBase = (int) Math.round(s.capienzaTotale * 0.15);
+            int maxBase = (int) Math.round(s.capienzaTotale * 0.70);
+            int baseGiorno = minBase + dayRoomRand.nextInt(Math.max(1, maxBase - minBase + 1));
 
-        int occupatiBase = (int) Math.round(s.capienzaTotale * (percOccupata / 100.0));
+            int ora = slotMin / 60;
+            int bonusPunta = ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17))
+                ? (int) Math.round(s.capienzaTotale * 0.15)
+                : 0;
+
+            Random slotRand = new Random(date.toEpochDay() * 131L + s.id.hashCode() + (slotMin / 30) * 7L);
+            int deltaOrario = slotRand.nextInt(Math.max(2, s.capienzaTotale / 8 + 1));
+            occupatiBase = Math.min(s.capienzaTotale, baseGiorno + bonusPunta + deltaOrario);
+        }
 
         int prenotazioniSlot = 0;
         for (Prenotazione p : prenotazioni) {
@@ -398,7 +360,7 @@ public class SpaziHandler implements HttpHandler {
         return null;
     }
 
-    private synchronized String costruisciJsonStato(String matricola, String data, String oraInizio, String oraFine) {
+    private String costruisciJsonStato(String matricola, String data, String oraInizio, String oraFine) {
         String motivoChiusura = null;
         try {
             motivoChiusura = getMotivoChiusura(LocalDate.parse(data));
@@ -432,6 +394,7 @@ public class SpaziHandler implements HttpHandler {
                 ));
             }
         }
+        // Includi anche tutte le prenotazioni globali delle sale tutor per bloccare l'occupazione tra utenti diversi
         sb.append("],\"prenotazioniSaleTutor\":[");
         boolean firstSala = true;
         for (Prenotazione p : prenotazioni) {
