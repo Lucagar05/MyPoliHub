@@ -9,10 +9,47 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.ArrayList;
 import java.util.List;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 public class TutorMaterialiHandler implements HttpHandler {
-    private static final Set<String> FORMATI_AMMESSI = Set.of("PDF", "PNG", "JPG"); 
+    private static final Set<String> FORMATI_AMMESSI = Set.of("PDF", "PNG", "JPG");
     private static final List<DataStore.GruppoStudio> gruppi = new ArrayList<>();
+
+    // --- MODELLO CHAT ---
+    private static class MessaggioChat {
+        String idMessaggio;
+        String mittenteEmail;
+        String mittenteNome;
+        String testo;
+        String timestamp;
+
+        MessaggioChat(String idMessaggio, String mittenteEmail, String mittenteNome, String testo) {
+            this.idMessaggio = idMessaggio;
+            this.mittenteEmail = mittenteEmail;
+            this.mittenteNome = mittenteNome;
+            this.testo = testo;
+            this.timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+        }
+    }
+
+    private static class CanaleChat {
+        String idCanale;
+        String nomeCanale;
+        String tipo; // "DIRETTO_1A1" o "GRUPPO_STUDIO"
+        String idGruppo; // valorizzato solo per i canali di gruppo
+        List<String> partecipanti = new ArrayList<>();
+        List<MessaggioChat> messaggi = new ArrayList<>();
+
+        CanaleChat(String idCanale, String nomeCanale, String tipo, String idGruppo) {
+            this.idCanale = idCanale;
+            this.nomeCanale = nomeCanale;
+            this.tipo = tipo;
+            this.idGruppo = idGruppo;
+        }
+    }
+
+    private static final List<CanaleChat> canaliChat = new ArrayList<>();
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
@@ -39,6 +76,24 @@ public class TutorMaterialiHandler implements HttpHandler {
             return;
         }
 
+        // Gestione Chat
+        if (path.equals("/api/tutor/chat/canali") && method.equals("GET")) {
+            gestisciListaCanali(exchange);
+            return;
+        }
+        if (path.equals("/api/tutor/chat/canali") && method.equals("POST")) {
+            gestisciApriChatDiretta(exchange);
+            return;
+        }
+        if (path.equals("/api/tutor/chat/messaggi") && method.equals("GET")) {
+            gestisciListaMessaggi(exchange);
+            return;
+        }
+        if (path.equals("/api/tutor/chat/messaggi") && method.equals("POST")) {
+            gestisciInviaMessaggio(exchange);
+            return;
+        }
+
         // Gestione Materiali
         if (path.equals("/api/materiali") && method.equals("GET")) {
             gestisciListaMateriali(exchange);
@@ -54,6 +109,10 @@ public class TutorMaterialiHandler implements HttpHandler {
         }
         if (path.equals("/api/materiali/file") && method.equals("GET")) {
             gestisciFileMateriale(exchange);
+            return;
+        }
+        if (path.equals("/api/materiali/insegnamenti") && method.equals("GET")) {
+            gestisciListaInsegnamenti(exchange);
             return;
         }
 
@@ -191,7 +250,8 @@ public class TutorMaterialiHandler implements HttpHandler {
             }
         }
         if (ins == null) {
-            AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Insegnamento ufficiale non valido.\"}");
+            AuthHandler.inviaRisposta(exchange, 400,
+                    "{\"errore\":\"Insegnamento non trovato tra quelli ufficiali PoliBa.\"}");
             return;
         }
 
@@ -218,14 +278,7 @@ public class TutorMaterialiHandler implements HttpHandler {
                 byte[] bytes = Base64.getDecoder().decode(fileBase64);
                 Path cartella = Path.of("uploads");
                 Files.createDirectories(cartella);
-                nomeFileSalvare = nuovoId + "_" + nomeFileSalvare.replaceAll("[^a-zA-Z0-9._-]", "_"); // Prefisso
-                                                                                                      // univoco +
-                                                                                                      // pulizia
-                                                                                                      // caratteri
-                                                                                                      // speciali per
-                                                                                                      // evitare
-                                                                                                      // sovrascritture
-                                                                                                      // su disco
+                nomeFileSalvare = nuovoId + "_" + nomeFileSalvare.replaceAll("[^a-zA-Z0-9._-]", "_");
                 Files.write(cartella.resolve(nomeFileSalvare), bytes);
             } catch (IllegalArgumentException e) {
                 AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"File non valido o corrotto.\"}");
@@ -285,7 +338,8 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Materiale non trovato\"}");
     }
 
-    // 6. Restituisce i gruppi di studio (link visibile SOLO agli iscritti - RS-7.2)
+    // 6. Restituisce i gruppi di studio (link e idCanale visibili SOLO agli
+    // iscritti - RS-7.2)
     private void gestisciListaGruppi(HttpExchange exchange) throws IOException {
         String emailUtente = estraiParametroQuery(exchange.getRequestURI().getQuery(), "email");
         StringBuilder json = new StringBuilder("[");
@@ -299,6 +353,16 @@ public class TutorMaterialiHandler implements HttpHandler {
                     .anyMatch(m -> m.emailIstituzionale.equalsIgnoreCase(emailUtente));
             String linkVisibile = iscritto ? escape(g.linkRiunione) : "";
 
+            String idCanaleGruppo = "";
+            if (iscritto) {
+                for (CanaleChat c : canaliChat) {
+                    if (g.idGruppo.equalsIgnoreCase(c.idGruppo)) {
+                        idCanaleGruppo = c.idCanale;
+                        break;
+                    }
+                }
+            }
+
             json.append("{")
                     .append("\"id\":\"").append(escape(g.idGruppo)).append("\",")
                     .append("\"titolo\":\"").append(escape(g.titolo)).append("\",")
@@ -307,7 +371,8 @@ public class TutorMaterialiHandler implements HttpHandler {
                     .append("\"numMembri\":").append(g.membri.size()).append(",")
                     .append("\"maxPartecipanti\":").append(g.maxPartecipanti).append(",")
                     .append("\"iscritto\":").append(iscritto).append(",")
-                    .append("\"linkRiunione\":\"").append(linkVisibile).append("\"")
+                    .append("\"linkRiunione\":\"").append(linkVisibile).append("\",")
+                    .append("\"idCanale\":\"").append(escape(idCanaleGruppo)).append("\"")
                     .append("}");
         }
         json.append("]");
@@ -378,6 +443,11 @@ public class TutorMaterialiHandler implements HttpHandler {
         nuovo.aggiungiMembro(creatore);
         gruppi.add(nuovo);
 
+        // Crea automaticamente il canale chat del gruppo
+        CanaleChat canaleGruppo = new CanaleChat("CHT-" + idGruppo, titolo, "GRUPPO_STUDIO", idGruppo);
+        canaleGruppo.partecipanti.add(creatore.emailIstituzionale);
+        canaliChat.add(canaleGruppo);
+
         AuthHandler.inviaRisposta(exchange, 201, "{\"messaggio\":\"Gruppo creato\",\"id\":\"" + idGruppo + "\"}");
     }
 
@@ -402,6 +472,14 @@ public class TutorMaterialiHandler implements HttpHandler {
         for (DataStore.GruppoStudio g : gruppi) {
             if (g.idGruppo.equalsIgnoreCase(idGruppo)) {
                 if (g.aggiungiMembro(studente)) {
+                    // Aggiunge lo studente anche alla chat del gruppo
+                    final String emailStudente = studente.emailIstituzionale;
+                    for (CanaleChat c : canaliChat) {
+                        if (idGruppo.equalsIgnoreCase(c.idGruppo)
+                                && c.partecipanti.stream().noneMatch(p -> p.equalsIgnoreCase(emailStudente))) {
+                            c.partecipanti.add(emailStudente);
+                        }
+                    }
                     AuthHandler.inviaRisposta(exchange, 200, "{\"messaggio\":\"Iscrizione completata\"}");
                 } else {
                     AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Gruppo pieno o gia iscritto.\"}");
@@ -412,12 +490,163 @@ public class TutorMaterialiHandler implements HttpHandler {
         AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Gruppo non trovato.\"}");
     }
 
+    // 9. Restituisce la lista degli insegnamenti ufficiali da DataStore
+    private void gestisciListaInsegnamenti(HttpExchange exchange) throws IOException {
+        StringBuilder json = new StringBuilder("[");
+        for (int i = 0; i < DataStore.insegnamenti.size(); i++) {
+            DataStore.Insegnamento ins = DataStore.insegnamenti.get(i);
+            if (i > 0)
+                json.append(",");
+            json.append("{")
+                    .append("\"codice\":\"").append(escape(ins.codiceInsegnamento)).append("\",")
+                    .append("\"nome\":\"").append(escape(ins.nome)).append("\"")
+                    .append("}");
+        }
+        json.append("]");
+        AuthHandler.inviaRisposta(exchange, 200, json.toString());
+    }
+
+    // 10. Restituisce tutte le chat a cui partecipa un utente
+    private void gestisciListaCanali(HttpExchange exchange) throws IOException {
+        String email = estraiParametroQuery(exchange.getRequestURI().getQuery(), "email").toLowerCase();
+        StringBuilder json = new StringBuilder("[");
+        boolean primo = true;
+
+        for (CanaleChat c : canaliChat) {
+            boolean partecipa = c.partecipanti.stream().anyMatch(p -> p.equalsIgnoreCase(email));
+            if (!partecipa)
+                continue;
+
+            if (!primo)
+                json.append(",");
+            primo = false;
+            json.append("{")
+                    .append("\"idCanale\":\"").append(escape(c.idCanale)).append("\",")
+                    .append("\"nomeCanale\":\"").append(escape(c.nomeCanale)).append("\",")
+                    .append("\"tipo\":\"").append(escape(c.tipo)).append("\",")
+                    .append("\"idGruppo\":\"").append(escape(c.idGruppo)).append("\",")
+                    .append("\"numMessaggi\":").append(c.messaggi.size())
+                    .append("}");
+        }
+        json.append("]");
+        AuthHandler.inviaRisposta(exchange, 200, json.toString());
+    }
+
+    // 11. Apre (o recupera se già esiste) una chat 1-a-1 tra due utenti
+    private void gestisciApriChatDiretta(HttpExchange exchange) throws IOException {
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String emailMittente = DataStore.estraiCampoJson(body, "emailMittente");
+        String emailDestinatario = DataStore.estraiCampoJson(body, "emailDestinatario");
+
+        if (emailMittente.isEmpty() || emailDestinatario.isEmpty()) {
+            AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Email mancanti.\"}");
+            return;
+        }
+        if (emailMittente.equalsIgnoreCase(emailDestinatario)) {
+            AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Non puoi aprire una chat con te stesso.\"}");
+            return;
+        }
+
+        // Controlla se esiste già una chat 1-a-1 tra i due
+        for (CanaleChat c : canaliChat) {
+            if ("DIRETTO_1A1".equals(c.tipo)
+                    && c.partecipanti.stream().anyMatch(p -> p.equalsIgnoreCase(emailMittente))
+                    && c.partecipanti.stream().anyMatch(p -> p.equalsIgnoreCase(emailDestinatario))) {
+                AuthHandler.inviaRisposta(exchange, 200, "{\"idCanale\":\"" + escape(c.idCanale)
+                        + "\",\"nomeCanale\":\"" + escape(c.nomeCanale) + "\"}");
+                return;
+            }
+        }
+
+        // Recupera il nome del destinatario per dare un titolo leggibile
+        String nomeDest = emailDestinatario;
+        for (DataStore.Studente s : DataStore.studenti) {
+            if (s.emailIstituzionale.equalsIgnoreCase(emailDestinatario)) {
+                nomeDest = s.nome + " " + s.cognome;
+                break;
+            }
+        }
+
+        String idCanale = "CHT-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        CanaleChat nuovo = new CanaleChat(idCanale, nomeDest, "DIRETTO_1A1", "");
+        nuovo.partecipanti.add(emailMittente);
+        nuovo.partecipanti.add(emailDestinatario);
+        canaliChat.add(nuovo);
+
+        AuthHandler.inviaRisposta(exchange, 201,
+                "{\"idCanale\":\"" + idCanale + "\",\"nomeCanale\":\"" + escape(nuovo.nomeCanale) + "\"}");
+    }
+
+    // 12. Restituisce i messaggi di un canale
+    private void gestisciListaMessaggi(HttpExchange exchange) throws IOException {
+        String idCanale = estraiParametroQuery(exchange.getRequestURI().getQuery(), "idCanale");
+        for (CanaleChat c : canaliChat) {
+            if (c.idCanale.equalsIgnoreCase(idCanale)) {
+                StringBuilder json = new StringBuilder("[");
+                for (int i = 0; i < c.messaggi.size(); i++) {
+                    MessaggioChat m = c.messaggi.get(i);
+                    if (i > 0)
+                        json.append(",");
+                    json.append("{")
+                            .append("\"idMessaggio\":\"").append(escape(m.idMessaggio)).append("\",")
+                            .append("\"mittenteEmail\":\"").append(escape(m.mittenteEmail)).append("\",")
+                            .append("\"mittenteNome\":\"").append(escape(m.mittenteNome)).append("\",")
+                            .append("\"testo\":\"").append(escape(m.testo)).append("\",")
+                            .append("\"timestamp\":\"").append(escape(m.timestamp)).append("\"")
+                            .append("}");
+                }
+                json.append("]");
+                AuthHandler.inviaRisposta(exchange, 200, json.toString());
+                return;
+            }
+        }
+        AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Canale non trovato.\"}");
+    }
+
+    // 13. Salva un nuovo messaggio in un canale
+    private void gestisciInviaMessaggio(HttpExchange exchange) throws IOException {
+        String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+        String idCanale = DataStore.estraiCampoJson(body, "idCanale");
+        String mittenteEmail = DataStore.estraiCampoJson(body, "mittenteEmail");
+        String testo = DataStore.estraiCampoJson(body, "testo");
+
+        if (idCanale.isEmpty() || mittenteEmail.isEmpty() || testo.isEmpty()) {
+            AuthHandler.inviaRisposta(exchange, 400, "{\"errore\":\"Canale, mittente e testo sono obbligatori.\"}");
+            return;
+        }
+
+        CanaleChat canale = null;
+        for (CanaleChat c : canaliChat) {
+            if (c.idCanale.equalsIgnoreCase(idCanale)) {
+                canale = c;
+                break;
+            }
+        }
+        if (canale == null) {
+            AuthHandler.inviaRisposta(exchange, 404, "{\"errore\":\"Canale non trovato.\"}");
+            return;
+        }
+
+        String nomeMittente = mittenteEmail;
+        for (DataStore.Studente s : DataStore.studenti) {
+            if (s.emailIstituzionale.equalsIgnoreCase(mittenteEmail)) {
+                nomeMittente = s.nome + " " + s.cognome;
+                break;
+            }
+        }
+
+        String idMsg = "MSG-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        canale.messaggi.add(new MessaggioChat(idMsg, mittenteEmail, nomeMittente, testo));
+
+        AuthHandler.inviaRisposta(exchange, 201, "{\"messaggio\":\"Inviato\",\"idMessaggio\":\"" + idMsg + "\"}");
+    }
+
     // Utility: legge parametri come ?corso=Ingegneria&votoMin=27
     private String estraiParametroQuery(String query, String chiave) {
         if (query == null || query.isEmpty())
             return "";
         for (String coppia : query.split("&")) {
-            String[] parti = coppia.split("=");
+            String[] parti = coppia.split("=", 2);
             if (parti.length == 2 && parti[0].equals(chiave)) {
                 return java.net.URLDecoder.decode(parti[1], StandardCharsets.UTF_8);
             }

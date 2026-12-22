@@ -3,9 +3,10 @@ function getUtenteCorrente() {
   const salvato = sessionStorage.getItem('utente');
   return salvato ? JSON.parse(salvato) : null;
 }
+let canaleChatAttivo = null;
 
 // --- SEZIONE TUTORING ---
-// Crea ricerca tutor e sezione creazione/lista gruppi di studio
+// Crea ricerca tutor, sezione creazione/lista gruppi di studio e vista chat
 function renderTutoring() {
   const container = document.getElementById('tab-tutoring');
   if (!container) return;
@@ -60,7 +61,15 @@ function renderTutoring() {
         </form>
         <p id="grp-messaggio"></p>
       </div>
+
       <div id="lista-gruppi"></div>
+    </div>
+
+    <div id="vista-chat" style="display:none;">
+      <div style="margin-bottom:12px;">
+        <button type="button" onclick="mostraVistaTutoring('tutor')">← Torna alla Ricerca Tutor</button>
+      </div>
+      <div id="slot-chat-tutoring"></div>
     </div>
   `;
 
@@ -71,14 +80,19 @@ function renderTutoring() {
 function mostraVistaTutoring(vista) {
   const vistaTutor = document.getElementById('vista-tutor');
   const vistaGruppi = document.getElementById('vista-gruppi');
-  if (!vistaTutor || !vistaGruppi) return;
+  const vistaChat = document.getElementById('vista-chat');
+  if (!vistaTutor || !vistaGruppi || !vistaChat) return;
+
+  vistaTutor.style.display = 'none';
+  vistaGruppi.style.display = 'none';
+  vistaChat.style.display = 'none';
 
   if (vista === 'gruppi') {
-    vistaTutor.style.display = 'none';
     vistaGruppi.style.display = 'block';
     caricaGruppi();
+  } else if (vista === 'chat') {
+    vistaChat.style.display = 'block';
   } else {
-    vistaGruppi.style.display = 'none';
     vistaTutor.style.display = 'block';
   }
 }
@@ -111,13 +125,13 @@ async function caricaTutor() {
       <p><strong>Insegnamento:</strong> ${t.insegnamento} (Voto: ${t.voto}/30)</p>
       <p>${t.descrizione}</p>
       <p><strong>Contatto:</strong> ${t.email}</p>
-      ${t.linkRiunione ? `<a href="${t.linkRiunione}" target="_blank"><button type="button">Apri Link Riunione</button></a>` : ''}
+      <button type="button" onclick="avviaChatConTutor('${t.email}')">Contatta</button>
     </div>
   `).join('');
 }
 
 // --- SEZIONE GRUPPI DI STUDIO ---
-// Carica i gruppi dal backend (mostra il link solo se l'utente è iscritto)
+// Carica i gruppi dal backend (mostra il link e la chat solo se l'utente è iscritto)
 async function caricaGruppi() {
   const utente = getUtenteCorrente();
   const email = utente ? utente.emailIstituzionale : '';
@@ -140,8 +154,8 @@ async function caricaGruppi() {
       <h4>${g.titolo} <small>(${g.modalita})</small></h4>
       <p>${g.descrizione}</p>
       <p><strong>Partecipanti:</strong> ${g.numMembri} / ${g.maxPartecipanti}</p>
-      ${g.iscritto && g.linkRiunione
-      ? `<a href="${g.linkRiunione}" target="_blank"><button type="button">Apri Link Riunione</button></a>`
+      ${g.iscritto && g.idCanale
+      ? `<button type="button" onclick="apriChatGruppo('${g.idCanale}', '${g.titolo.replace(/'/g, "\\'")}')">Apri Chat Gruppo</button>`
       : ''}
       ${!g.iscritto && g.numMembri < g.maxPartecipanti
       ? `<button type="button" onclick="iscrivitiGruppo('${g.id}')">Iscriviti al Gruppo</button>`
@@ -262,10 +276,7 @@ function renderMateriali() {
         <form id="form-materiale">
           <input type="text" id="mat-titolo" placeholder="Titolo (es. Riassunto Lezioni)" required>
           <input type="text" id="mat-descrizione" placeholder="Breve descrizione">
-          <select id="mat-insegnamento">
-            <option value="ING-INF/05">Ingegneria del Software (ING-INF/05)</option>
-            <option value="ING-INF/04">Controllo Digitale (ING-INF/04)</option>
-          </select>
+          <input type="text" id="mat-insegnamento" placeholder="Insegnamento (es. Ingegneria del Software)" required>
           <input type="file" id="mat-file" accept=".pdf,.png,.jpg,.jpeg" required>
           <label style="display:flex; align-items:center; gap:8px; margin:8px 0;">
             <input type="checkbox" id="mat-licenza" style="width:auto;" required>
@@ -293,6 +304,20 @@ function mostraVistaMateriali(vista) {
     vistaCarica.style.display = 'none';
     vistaLista.style.display = 'block';
   }
+}
+
+// Carica dinamicamente gli insegnamenti nel menu a tendina
+async function caricaInsegnamentiSelect() {
+  const datalist = document.getElementById('lista-insegnamenti');
+  if (!datalist) return;
+
+  const res = await fetch('/api/materiali/insegnamenti');
+  if (!res.ok) return;
+
+  const insegnamenti = await res.json();
+  datalist.innerHTML = insegnamenti
+    .map(i => `<option value="${i.nome}">${i.codice}</option>`)
+    .join('');
 }
 
 // Recupera gli appunti filtrati dal backend e toglie il prefisso MAT-XXXXXX_ dal nome file
@@ -332,6 +357,12 @@ async function inviaMateriale(e) {
   e.preventDefault();
   const msg = document.getElementById('mat-messaggio');
   const licenza = document.getElementById('mat-licenza').checked;
+  const utente = getUtenteCorrente();
+  if (!utente) {
+    msg.className = 'error';
+    msg.textContent = 'Devi effettuare il login per pubblicare del materiale.';
+    return;
+  }
 
   // Controllo lato client della licenza Creative Commons (RNF-E3)
   if (!licenza) {
@@ -374,7 +405,6 @@ async function inviaMateriale(e) {
   });
 
   // Prepara il JSON usando formatoFile
-  const utente = getUtenteCorrente();
   const payload = {
     titolo: document.getElementById('mat-titolo').value.trim(),
     descrizione: document.getElementById('mat-descrizione').value.trim(),
@@ -382,7 +412,7 @@ async function inviaMateriale(e) {
     formato: formatoFile,
     urlStorage: file.name,
     fileBase64: base64,
-    autoreEmail: utente ? utente.emailIstituzionale : '',
+    autoreEmail: utente.emailIstituzionale,
     licenzaAccettata: licenza
   };
 
@@ -411,6 +441,7 @@ async function inviaMateriale(e) {
 document.addEventListener('DOMContentLoaded', () => {
   renderTutoring();
   renderMateriali();
+  renderChat();
 });
 
 // Incrementa il contatore download (POST) e apre il link esterno o il file reale da uploads/ (GET)
@@ -428,5 +459,175 @@ async function scaricaMateriale(id, urlStorage) {
       window.open(`/api/materiali/file?id=${encodeURIComponent(id)}`, '_blank');
     }
     caricaMateriali();
+  }
+}
+
+// --- FUNZIONI CHAT ---
+function renderChat() {
+  const container = document.getElementById('tab-chat');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div class="card" id="box-lista-canali">
+      <h3>Le mie Chat</h3>
+      <div id="lista-canali"></div>
+    </div>
+
+    <div id="slot-chat-tab">
+      <div class="card" id="box-conversazione" style="display:none;">
+        <div id="wrap-torna-chat" style="margin-bottom:12px;">
+          <button type="button" onclick="tornaAListaChat()">← Torna alle Chat</button>
+        </div>
+        <h4 id="titolo-chat-attiva">Conversazione</h4>
+        <div id="lista-messaggi" style="max-height:280px; overflow-y:auto; padding:8px; background:#f8f9fa; border-radius:8px; margin-bottom:12px;"></div>
+        <form id="form-messaggio" style="display:flex; gap:8px;">
+          <input type="text" id="chat-testo" placeholder="Scrivi un messaggio..." required style="flex:1; margin:0;">
+          <button type="submit">Invia</button>
+        </form>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('form-messaggio').addEventListener('submit', inviaMessaggioChat);
+}
+
+function tornaAListaChat() {
+  const boxLista = document.getElementById('box-lista-canali');
+  const boxConv = document.getElementById('box-conversazione');
+  if (boxLista) boxLista.style.display = 'block';
+  if (boxConv) boxConv.style.display = 'none';
+}
+
+async function caricaCanaliChat() {
+  tornaAListaChat();
+  const utente = getUtenteCorrente();
+  const box = document.getElementById('lista-canali');
+  if (!box) return;
+  if (!utente) {
+    box.innerHTML = '<p class="error">Effettua il login per vedere le tue chat.</p>';
+    return;
+  }
+
+  const res = await fetch(`/api/tutor/chat/canali?email=${encodeURIComponent(utente.emailIstituzionale)}`);
+  const canali = await res.json();
+
+  if (!canali.length) {
+    box.innerHTML = '<p>Nessuna chat attiva. Contatta un Tutor o iscriviti a un Gruppo di Studio.</p>';
+    return;
+  }
+
+  box.innerHTML = canali.map(c => `
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #eee;">
+      <div>
+        <strong>${c.nomeCanale}</strong> ${c.tipo === 'GRUPPO_STUDIO' ? '<small>(Gruppo)</small>' : ''}
+      </div>
+      <button type="button" onclick="apriConversazione('${c.idCanale}', '${c.nomeCanale.replace(/'/g, "\\'")}')">Apri</button>
+    </div>
+  `).join('');
+}
+
+async function avviaChatConTutor(emailTutor) {
+  const utente = getUtenteCorrente();
+  if (!utente) {
+    alert('Effettua il login per contattare un Tutor.');
+    return;
+  }
+
+  const res = await fetch('/api/tutor/chat/canali', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      emailMittente: utente.emailIstituzionale,
+      emailDestinatario: emailTutor
+    })
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    alert(data.errore || 'Impossibile aprire la chat.');
+    return;
+  }
+
+  mostraVistaTutoring('chat');
+  apriConversazione(data.idCanale, data.nomeCanale, 'tutoring');
+}
+
+function apriChatGruppo(idCanale, titoloGruppo) {
+  mostraVistaTutoring('chat');
+  apriConversazione(idCanale, titoloGruppo, 'tutoring');
+}
+
+async function apriConversazione(idCanale, nomeCanale, dove = 'tab') {
+  canaleChatAttivo = idCanale;
+  const box = document.getElementById('box-conversazione');
+  const boxLista = document.getElementById('box-lista-canali');
+  const wrapTorna = document.getElementById('wrap-torna-chat');
+  const destinazione = dove === 'tutoring'
+    ? document.getElementById('slot-chat-tutoring')
+    : document.getElementById('slot-chat-tab');
+
+  if (dove === 'tab') {
+    if (boxLista) boxLista.style.display = 'none';
+    if (wrapTorna) wrapTorna.style.display = 'block';
+  } else {
+    if (wrapTorna) wrapTorna.style.display = 'none';
+  }
+
+  if (box && destinazione) {
+    destinazione.appendChild(box);
+    box.style.display = 'block';
+  }
+
+  document.getElementById('titolo-chat-attiva').textContent = nomeCanale;
+  await caricaMessaggiChat();
+}
+
+async function caricaMessaggiChat() {
+  if (!canaleChatAttivo) return;
+  const utente = getUtenteCorrente();
+  const res = await fetch(`/api/tutor/chat/messaggi?idCanale=${encodeURIComponent(canaleChatAttivo)}`);
+  const messaggi = await res.json();
+
+  const lista = document.getElementById('lista-messaggi');
+  if (!messaggi.length) {
+    lista.innerHTML = '<p style="color:#666;">Nessun messaggio ancora. Scrivi il primo!</p>';
+    return;
+  }
+
+  lista.innerHTML = messaggi.map(m => {
+    const mio = utente && m.mittenteEmail.toLowerCase() === utente.emailIstituzionale.toLowerCase();
+    return `
+      <div style="margin-bottom:8px; text-align:${mio ? 'right' : 'left'};">
+        <div style="display:inline-block; padding:8px 12px; border-radius:10px; background:${mio ? '#d4f5ee' : '#ffffff'}; border:1px solid #ddd; max-width:80%; text-align:left;">
+          <small style="color:#555;"><strong>${mio ? 'Tu' : m.mittenteNome}</strong> · ${m.timestamp}</small><br>
+          <span>${m.testo}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+  lista.scrollTop = lista.scrollHeight;
+}
+
+async function inviaMessaggioChat(e) {
+  e.preventDefault();
+  const utente = getUtenteCorrente();
+  const input = document.getElementById('chat-testo');
+  const testo = input.value.trim();
+
+  if (!utente || !canaleChatAttivo || !testo) return;
+
+  const res = await fetch('/api/tutor/chat/messaggi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      idCanale: canaleChatAttivo,
+      mittenteEmail: utente.emailIstituzionale,
+      testo: testo
+    })
+  });
+
+  if (res.ok) {
+    input.value = '';
+    await caricaMessaggiChat();
   }
 }
