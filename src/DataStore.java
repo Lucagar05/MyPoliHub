@@ -297,6 +297,7 @@ public class DataStore {
     public static final List<Prenotazione> prenotazioni = new ArrayList<>();
     public static final List<Insegnamento> insegnamenti = new ArrayList<>();
     public static final List<MaterialeDidattico> materiali = new ArrayList<>();
+    public static final List<AmministratoreSpazi> amministratori = new ArrayList<>();
 
     static {
         // Insegnamenti di esempio
@@ -323,6 +324,10 @@ public class DataStore {
             "MAT01", "Dispense Complete UML", "Riassunto Use Case, Sequence e Class Diagram",
             "PDF", "dispense_uml.pdf", s2, ingSw
         ));
+
+        // Amministratore di esempio
+        AmministratoreSpazi admin1 = new AmministratoreSpazi("ADM01", "segreteria@poliba.it", "Segreteria", "Didattica", "Ufficio Spazi e Aule", "admin123");
+        amministratori.add(admin1);
     }
 
     

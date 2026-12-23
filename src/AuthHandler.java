@@ -25,27 +25,48 @@ public class AuthHandler implements HttpHandler {
 
     }
 
-    private void gestisciLogin(HttpExchange exchange, String body) throws IOException {
-        String email = DataStore.estraiCampoJson(body, "email").toLowerCase();
-        String password = DataStore.estraiCampoJson(body, "password");
+        private void gestisciLogin(HttpExchange exchange, String body) throws IOException {
+        String email = DataStore.estraiCampoJson(body, "email").toLowerCase().trim();
+        String password = DataStore.estraiCampoJson(body, "password").trim();
 
         if ((!email.endsWith("@studenti.poliba.it") && !email.endsWith("@poliba.it")) || password.isEmpty()) {
             inviaRisposta(exchange, 401, "{\"errore\":\"Usa un'email istituzionale @studenti.poliba.it (o @poliba.it) e inserisci la password.\"}");
             return;
         }
 
+        // 1. Controllo se è uno Studente
         DataStore.Studente trovato = DataStore.studenti.stream()
             .filter(s -> s.emailIstituzionale.equalsIgnoreCase(email))
             .findFirst()
             .orElse(null);
 
-            if(trovato == null || !trovato.passwordHash.equals(DataStore.hashPassword(password))) {
+        if (trovato != null) {
+            if (!trovato.passwordHash.equals(DataStore.hashPassword(password))) {
                 inviaRisposta(exchange, 401, "{\"errore\":\"Email o password errati.\"}");
                 return;
             }
+            inviaRisposta(exchange, 200, studentToJson(trovato));
+            return;
+        }
 
-        inviaRisposta(exchange, 200, studentToJson(trovato));
+        // 2. Controllo se è un account Segreteria (AmministratoreSpazi)
+        DataStore.AmministratoreSpazi admin = DataStore.amministratori.stream()
+            .filter(a -> a.emailIstituzionale.equalsIgnoreCase(email))
+            .findFirst()
+            .orElse(null);
+
+        if (admin == null || !admin.passwordHash.equals(DataStore.hashPassword(password))) {
+            inviaRisposta(exchange, 401, "{\"errore\":\"Email o password errati.\"}");
+            return;
+        }
+
+        String adminJson = String.format(
+            "{\"idUtente\":\"%s\",\"emailIstituzionale\":\"%s\",\"nome\":\"%s\",\"cognome\":\"%s\",\"ufficioSegreteria\":\"%s\",\"ruolo\":\"ADMIN\"}",
+            admin.idUtente, admin.emailIstituzionale, admin.nome, admin.cognome, admin.ufficioSegreteria
+        );
+        inviaRisposta(exchange, 200, adminJson);
     }
+
 
     private void gestisciRegistrazione(HttpExchange exchange, String body) throws IOException {
         String email = DataStore.estraiCampoJson(body, "email").toLowerCase().trim();
@@ -169,7 +190,7 @@ public class AuthHandler implements HttpHandler {
                 .orElse("");
         }
         return String.format(
-            "{\"idUtente\":\"%s\",\"emailIstituzionale\":\"%s\",\"nome\":\"%s\",\"cognome\":\"%s\",\"matricola\":\"%s\",\"corsoDiLaurea\":\"%s\",\"tutorAttivo\":%b,\"descrizioneTutor\":\"%s\",\"competenze\":\"%s\"}",
+            "{\"idUtente\":\"%s\",\"emailIstituzionale\":\"%s\",\"nome\":\"%s\",\"cognome\":\"%s\",\"matricola\":\"%s\",\"corsoDiLaurea\":\"%s\",\"tutorAttivo\":%b,\"descrizioneTutor\":\"%s\",\"competenze\":\"%s\",\"ruolo\":\"STUDENTE\"}",
             s.idUtente, s.emailIstituzionale, s.nome, s.cognome, s.matricola, s.corsoDiLaurea, isTutor, descTutor, competenze
         );
     }

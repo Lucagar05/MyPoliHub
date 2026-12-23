@@ -61,8 +61,29 @@ document.getElementById('register-form')?.addEventListener('submit', async (e) =
 function mostraApp(utente) {
   document.getElementById('login-view').classList.add('hidden');
   document.getElementById('app-view').classList.remove('hidden');
-  document.getElementById('user-info').textContent = `${utente.nome} ${utente.cognome} (Matr. ${utente.matricola}) `;
-  aggiornaVistaProfilo(utente);
+
+  const isAdmin = utente.ruolo === 'ADMIN';
+  document.getElementById('user-info').textContent = isAdmin
+    ? `${utente.nome} ${utente.cognome} (${utente.ufficioSegreteria}) `
+    : `${utente.nome} ${utente.cognome} (Matr. ${utente.matricola}) `;
+      const btnAdmin = document.getElementById('btn-admin');
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    if (b === btnAdmin) {
+      b.classList.toggle('hidden', !isAdmin);
+    } else {
+      b.classList.toggle('hidden', isAdmin);
+    }
+  });
+
+  if (isAdmin) {
+    apriTab('tab-admin', btnAdmin);
+    caricaPannelloAdmin();
+  } else {
+    const primaTab = document.querySelector('.tab-btn:not(#btn-admin)');
+    if (primaTab) apriTab('tab-spazi', primaTab);
+    aggiornaVistaProfilo(utente);
+  }
+
 }
 
 function logout() {
@@ -152,5 +173,70 @@ async function toggleTutor() {
 
   sessionStorage.setItem('utente', JSON.stringify(data));
   mostraApp(data);
+}
+
+async function caricaPannelloAdmin() {
+  const [resTutor, resPren] = await Promise.all([
+    fetch('/api/admin/tutor'),
+    fetch('/api/admin/prenotazioni')
+  ]);
+  const tutor = await resTutor.json();
+  const prenotazioni = await resPren.json();
+
+  const boxTutor = document.getElementById('admin-lista-tutor');
+  if (!tutor.length) {
+    boxTutor.innerHTML = '<p>Nessun tutor attivo.</p>';
+  } else {
+    boxTutor.innerHTML = tutor.map(t => `
+      <div style="border:1px solid #cbd5e1; border-radius:6px; padding:10px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>${t.nome} ${t.cognome}</strong> (Matr. ${t.matricola})<br>
+          <small>${t.insegnamento} — Voto dichiarato: <b>${t.voto}/30</b> | Stato: ${t.verificato ? '✅ Verificato' : '⏳ Da verificare'}</small>
+        </div>
+        <button type="button" onclick="toggleVerificaTutor('${t.idUtente}', '${t.insegnamento.replace(/'/g, "\\'")}', ${!t.verificato})">
+          ${t.verificato ? 'Annulla verifica' : 'Verifica voto'}
+        </button>
+      </div>
+    `).join('');
+  }
+
+  const boxPren = document.getElementById('admin-lista-prenotazioni');
+  if (!prenotazioni.length) {
+    boxPren.innerHTML = '<p>Nessuna prenotazione attiva.</p>';
+  } else {
+    boxPren.innerHTML = prenotazioni.map(p => `
+      <div style="border:1px solid #cbd5e1; border-radius:6px; padding:10px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <strong>${p.nomeSpazio}</strong> (${p.idPrenotazione})<br>
+          <small>Matricola: <b>${p.matricola}</b> | ${p.data} (${p.oraInizio} - ${p.oraFine})</small>
+        </div>
+        <button type="button" class="secondary" onclick="cancellaPrenotazioneAdmin('${p.idPrenotazione}')">Cancella</button>
+      </div>
+    `).join('');
+  }
+}
+
+async function toggleVerificaTutor(idUtente, insegnamento, nuovoStato) {
+  await fetch('/api/admin/tutor/verifica', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idUtente, insegnamento, verificato: nuovoStato })
+  });
+  caricaPannelloAdmin();
+}
+
+async function cancellaPrenotazioneAdmin(idPrenotazione) {
+  await fetch('/api/admin/prenotazioni/cancella', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idPrenotazione })
+  });
+  caricaPannelloAdmin();
+}
+
+async function generaReportAdmin() {
+  const res = await fetch('/api/admin/report');
+  const data = await res.json();
+  document.getElementById('admin-report-output').textContent = data.report;
 }
 

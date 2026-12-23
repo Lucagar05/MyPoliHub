@@ -17,12 +17,17 @@ public class Main {
         server.createContext("/api/profilo/tutor", authHandler);
 
         // Endpoint Spazi e Prenotazioni - 
-       server.createContext("/api/spazi", new SpaziHandler());
+        SpaziHandler spaziHandler = new SpaziHandler();
+        server.createContext("/api/spazi", spaziHandler);
        
         // Endpoint Tutoring e Materiali -
         TutorMaterialiHandler tutorMaterialiHandler = new TutorMaterialiHandler();
         server.createContext("/api/tutor", tutorMaterialiHandler);
         server.createContext("/api/materiali", tutorMaterialiHandler);
+
+        // Endpoint Admin
+        AdminHandler adminHandler = new AdminHandler();
+        server.createContext("/api/admin", adminHandler);
 
         
         server.createContext("/", exchange -> {

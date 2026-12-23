@@ -57,6 +57,7 @@
       <button class="tab-btn" onclick="apriTab('tab-materiali', this)">Appunti & Materiali</button>
       <button class="tab-btn" id="btn-chat" onclick="apriTab('tab-chat', this); caricaCanaliChat();">Chat</button>
       <button class="tab-btn" onclick="apriTab('tab-profilo', this)">Profilo</button>
+      <button class="tab-btn hidden" id="btn-admin" onclick="apriTab('tab-admin', this); caricaPannelloAdmin();">Segreteria</button>
     </nav>
 
     <main>
@@ -136,6 +137,25 @@
           <input type="text" id="tutor-descrizione" placeholder="Breve descrizione (es. Materie in cui puoi aiutare)">
           <input type="text" id="tutor-competenze" placeholder="Insegnamento o codice (es. ING-INF/05:28, Controllo Digitale:30)">
           <button type="button" id="btn-toggle-tutor" onclick="toggleTutor()"></button>
+        </div>
+      </section>
+
+      <!-- RIQUADRO ADMIN -->
+      <section id="tab-admin" class="tab-content hidden">
+        <div class="card">
+          <h3>Report Occupazione Spazi</h3>
+          <button type="button" onclick="generaReportAdmin()">Genera Report</button>
+          <p id="admin-report-output" style="margin-top: 10px; font-weight: bold;"></p>
+        </div>
+
+        <div class="card">
+          <h3>Verifica Voti Tutor</h3>
+          <div id="admin-lista-tutor"></div>
+        </div>
+
+        <div class="card">
+          <h3>Tutte le Prenotazioni</h3>
+          <div id="admin-lista-prenotazioni"></div>
         </div>
       </section>
     </main>

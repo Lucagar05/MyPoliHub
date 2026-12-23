@@ -445,4 +445,16 @@ if (target.soloTutor) {
             os.write(bytes);
         }
     }
+
+    public static List<Prenotazione> getTuttePrenotazioni() {
+        return prenotazioni;
+    }
+
+    public static int getNumeroSpazi() {
+        return spazi.size();
+    }
+
+    public static boolean cancellaPrenotazioneById(String idPren) {
+        return prenotazioni.removeIf(p -> p.idPrenotazione.equals(idPren));
+    }
 }
