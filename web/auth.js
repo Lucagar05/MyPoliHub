@@ -172,7 +172,7 @@ async function toggleTutor() {
   if (!res.ok) return;
 
   sessionStorage.setItem('utente', JSON.stringify(data));
-  mostraApp(data);
+  aggiornaVistaProfilo(data);
 }
 
 async function caricaPannelloAdmin() {
