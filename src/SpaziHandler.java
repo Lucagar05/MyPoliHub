@@ -277,30 +277,7 @@ if (target.soloTutor) {
             return 1; // Libera
         }
 
-        // Per Biblioteche e Laboratori: calcolo dei singoli posti disponibili
-        Random dayRoomRand = new Random(date.toEpochDay() * 131L + s.id.hashCode());
-        int statoGiorno = dayRoomRand.nextInt(8);
-
-        int occupatiBase;
-        if (statoGiorno == 0) {
-            occupatiBase = 0;
-        } else if (statoGiorno == 1) {
-            occupatiBase = s.capienzaTotale;
-        } else {
-            int minBase = (int) Math.round(s.capienzaTotale * 0.15);
-            int maxBase = (int) Math.round(s.capienzaTotale * 0.70);
-            int baseGiorno = minBase + dayRoomRand.nextInt(Math.max(1, maxBase - minBase + 1));
-
-            int ora = slotMin / 60;
-            int bonusPunta = ((ora >= 10 && ora <= 12) || (ora >= 15 && ora <= 17))
-                ? (int) Math.round(s.capienzaTotale * 0.15)
-                : 0;
-
-            Random slotRand = new Random(date.toEpochDay() * 131L + s.id.hashCode() + (slotMin / 30) * 7L);
-            int deltaOrario = slotRand.nextInt(Math.max(2, s.capienzaTotale / 8 + 1));
-            occupatiBase = Math.min(s.capienzaTotale, baseGiorno + bonusPunta + deltaOrario);
-        }
-
+        // Per Biblioteche e Laboratori: conta solo le prenotazioni reali
         int prenotazioniSlot = 0;
         for (Prenotazione p : prenotazioni) {
             if (p.spazioId.equals(s.id) && p.data.equals(dataStr)) {
@@ -312,8 +289,9 @@ if (target.soloTutor) {
             }
         }
 
-        return Math.max(0, s.capienzaTotale - occupatiBase - prenotazioniSlot);
+        return Math.max(0, s.capienzaTotale - prenotazioniSlot);
     }
+
 
     private int calcolaPostiLiberi(Spazio s, String dataStr, String oraInizio, String oraFine) {
         LocalDate date;

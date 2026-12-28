@@ -315,21 +315,15 @@ document.addEventListener("DOMContentLoaded", () => {
     popolaOrari();
   }
 
-  function getUtenteCorrente() {
+    function getUtenteCorrente() {
     try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        const raw = localStorage.getItem(key);
-        if (raw && raw.startsWith("{") && raw.includes("matricola")) {
-          return JSON.parse(raw);
-        }
-      }
-      const raw = localStorage.getItem("mypolihub_user");
-      return raw ? JSON.parse(raw) : { matricola: "000000" };
+      const raw = sessionStorage.getItem("utente");
+      return raw ? JSON.parse(raw) : { matricola: "" };
     } catch {
-      return { matricola: "000000" };
+      return { matricola: "" };
     }
   }
+
 
   function isUtenteTutor(user) {
     const testoPagina = (document.body.innerText || "").toUpperCase();
@@ -382,14 +376,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const soloTutor = Boolean(spazio.soloTutor) || spazio.id === "SP03" || spazio.id === "SP04";
         const bloccatoPerRuolo = soloTutor && !utenteTutor;
 
-        const liberiEffettivi = calcolaDisponibilitaFascia(
-          { ...spazio, soloTutor },
-          dataSelezionata,
-          oraInizioSel,
-          oraFineSel,
-          data.prenotazioni,
-          data.prenotazioniSaleTutor
-        );
+        const liberiEffettivi = isChiuso ? 0 : spazio.postiLiberi;
+
         const disponibile = !isChiuso && !bloccatoPerRuolo && liberiEffettivi > 0;
         if (disponibile) almenoUnoDisponibile = true;
 
