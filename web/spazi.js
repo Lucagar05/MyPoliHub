@@ -8,6 +8,21 @@ document.addEventListener("DOMContentLoaded", () => {
   const oraInizioEl = document.getElementById("ora-inizio-spazio");
   const oraFineEl = document.getElementById("ora-fine-spazio");
   const submitBtn = formPrenota ? formPrenota.querySelector("button[type='submit']") : null;
+  const gruppoPartecipantiEl = document.getElementById("gruppo-partecipanti");
+  const partecipantiInput = document.getElementById("partecipanti-spazio");
+
+  function aggiornaCampoPartecipanti() {
+    if (!gruppoPartecipantiEl || !selectSpazioEl) return;
+    const isAulaGrande = selectSpazioEl.value === "SP03" || selectSpazioEl.value === "SP04";
+    gruppoPartecipantiEl.style.display = isAulaGrande ? "block" : "none";
+    if (!isAulaGrande && partecipantiInput) {
+      partecipantiInput.value = "1";
+    }
+  }
+
+  if (selectSpazioEl) {
+    selectSpazioEl.addEventListener("change", aggiornaCampoPartecipanti);
+  }
 
   if (!listaSpaziEl) return;
 
@@ -459,6 +474,7 @@ document.addEventListener("DOMContentLoaded", () => {
           selectSpazioEl.value = primaOpzioneValida.value;
         }
       }
+      aggiornaCampoPartecipanti();
 
       if (submitBtn) {
         submitBtn.disabled = isChiuso || !almenoUnoDisponibile;
@@ -518,6 +534,7 @@ document.addEventListener("DOMContentLoaded", () => {
     params.append("data", dateVal);
     params.append("oraInizio", oraInizioEl.value);
     params.append("oraFine", oraFineEl.value);
+    params.append("numPartecipanti", partecipantiInput ? partecipantiInput.value : "1");
 
     const res = await fetch("/api/spazi", {
       method: "POST",
